@@ -22,6 +22,7 @@ Output: <out>/<gpu>/<model>/  (step_*.json, wave_*.json, summary.md, run.log, ru
 """
 
 import argparse
+import codecs
 import json
 import os
 import re
@@ -30,6 +31,11 @@ import subprocess
 import sys
 import time
 from datetime import datetime
+
+try:
+    from tqdm import tqdm       # installed with transformers / huggingface_hub
+except ImportError:
+    tqdm = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROFILE = os.path.join(HERE, "profile_step.py")
@@ -42,10 +48,17 @@ def slug(s):
 
 
 class Runner:
-    """Runs a command, streams its output to the console and to run.log."""
+    """Runs a command, streams its output to the console and to run.log.
 
-    def __init__(self):
-        self.buffer, self.log = [], None
+    Output is passed through in raw chunks, not lines, so the children's tqdm bars (which redraw
+    with \\r) update live. run.log gets only the final state of each redrawn line. Each note()
+    starts a stage of the sweep and prints an overall progress bar; the stage ("4/10") is passed to
+    the children in PHASE0_STAGE so their own bars show it too."""
+
+    def __init__(self, total_stages):
+        self.buffer, self.log, self.partial = [], None, ""
+        self.total, self.done, self.t_start = total_stages, 0, time.time()
+        self.cols = min(shutil.get_terminal_size(fallback=(100, 24)).columns, 120)
 
     def set_log(self, path):
         self.log = open(path, "a", encoding="utf-8")
@@ -56,24 +69,48 @@ class Runner:
     def write(self, s):
         sys.stdout.write(s)
         sys.stdout.flush()
-        if self.log:
-            self.log.write(s)
-            self.log.flush()
-        else:
-            self.buffer.append(s)
+        self.partial += s
+        *lines, self.partial = self.partial.split("\n")
+        for line in lines:
+            # a tqdm line is many \r-separated redraws: keep the last non-blank one
+            line = next((seg for seg in reversed(line.split("\r")) if seg.strip()), "") + "\n"
+            if self.log:
+                self.log.write(line)
+                self.log.flush()
+            else:
+                self.buffer.append(line)
 
-    def note(self, s):
-        self.write(f"\n{'=' * 72}\n>>> {s}\n")
+    def overall_bar(self, n):
+        if tqdm is None:
+            return f"Phase 0: {n}/{self.total} stages done, {time.time() - self.t_start:.0f} s elapsed"
+        return tqdm.format_meter(n, self.total, time.time() - self.t_start, ncols=self.cols,
+                                 prefix="Phase 0 overall", unit="stage")
+
+    def note(self, s, new_stage=True):
+        if new_stage:
+            self.done += 1
+        self.write(f"\n{'=' * 72}\n>>> [{self.done}/{self.total}] {s}\n{self.overall_bar(self.done - 1)}\n")
+
+    def finish(self):
+        self.write(f"\n{'=' * 72}\n{self.overall_bar(self.total)}\n")
 
     def __call__(self, cmd):
         shown = " ".join(f'"{c}"' if " " in c else c for c in cmd)
         self.write(f"$ {shown}\n")
         t0 = time.time()
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONUNBUFFERED="1"))
-        for line in p.stdout:
-            self.write(line)
+        env = dict(os.environ, PYTHONUNBUFFERED="1", PHASE0_STAGE=f"{self.done}/{self.total}",
+                   COLUMNS=str(self.cols), LINES="24")    # tqdm sizes its bar from these on a pipe
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        while True:
+            chunk = os.read(p.stdout.fileno(), 65536)
+            if not chunk:
+                break
+            self.write(dec.decode(chunk))
+        self.write(dec.decode(b"", final=True))
         rc = p.wait()
+        if self.partial:
+            self.write("\n")
         self.write(f"[exit {rc}, {time.time() - t0:.0f} s]\n")
         return rc
 
@@ -121,7 +158,18 @@ def main():
     args = ap.parse_args()
 
     py = sys.executable
-    run = Runner()
+    todo = []
+    if "dx_only" not in args.skip:
+        todo.append(("dx_only", []))
+    if "lora" not in args.skip:
+        todo.append(("lora", ["--lora-r", str(args.lora_r)]))
+    if "top_k" not in args.skip:
+        todo.append(("top_k", ["--top-k", str(args.top_k)]))
+    if "masked" not in args.skip:
+        for d in args.densities:
+            todo.append(("masked", ["--density", str(d), "--block", str(args.block)]))
+    # env + full FT + the other modes + wave + nsys + report
+    run = Runner(2 + len(todo) + ("wave" not in args.skip) + args.nsys + 1)
     os.makedirs(args.out, exist_ok=True)
 
     # 1. environment ----------------------------------------------------------------------------
@@ -154,7 +202,8 @@ def main():
     # 2. full FT first, to pick one setting for every run -----------------------------------------
     tried, chosen = [], None
     for b, ck in settings_chain(args):
-        run.note(f"full FT  (batch {b}, seq {args.seq_len}, grad-ckpt {'on' if ck else 'off'})")
+        run.note(f"full FT  (batch {b}, seq {args.seq_len}, grad-ckpt {'on' if ck else 'off'})",
+                 new_stage=not tried)        # an out-of-memory retry stays in the same stage
         rc = run(step_cmd("full", b, ck))
         tried.append({"batch": b, "grad_ckpt": ck, "exit": rc})
         if rc == 0:
@@ -177,16 +226,6 @@ def main():
     run.write(f"\nsetting for every run: batch {b}, seq {args.seq_len}, grad-ckpt {'on' if ck else 'off'}\n")
 
     # 3. the other modes, then the wave sweep ------------------------------------------------------
-    todo = []
-    if "dx_only" not in args.skip:
-        todo.append(("dx_only", []))
-    if "lora" not in args.skip:
-        todo.append(("lora", ["--lora-r", str(args.lora_r)]))
-    if "top_k" not in args.skip:
-        todo.append(("top_k", ["--top-k", str(args.top_k)]))
-    if "masked" not in args.skip:
-        for d in args.densities:
-            todo.append(("masked", ["--density", str(d), "--block", str(args.block)]))
     failed = []
     for mode, extra in todo:
         run.note(f"{mode} {' '.join(extra)}".strip())
@@ -223,7 +262,7 @@ def main():
     run.note("report")
     run([py, PROFILE, "report", "--dir", out])
 
-    run.note("done")
+    run.finish()
     run.write(f"setting: batch {b}, seq {args.seq_len}, grad-ckpt {'on' if ck else 'off'}\n")
     run.write(f"results: {out}\n")
     if failed:

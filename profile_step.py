@@ -73,6 +73,41 @@ def sync(device):
         torch.cuda.synchronize()
 
 
+try:
+    from tqdm import tqdm       # installed with transformers / huggingface_hub
+except ImportError:
+    tqdm = None
+
+
+class _NoBar:
+    def update(self, n=1):
+        pass
+
+    def set_description(self, desc, refresh=True):
+        pass
+
+    def set_postfix_str(self, s="", refresh=True):
+        pass
+
+    def close(self):
+        pass
+
+
+def progress(total, desc, unit="step"):
+    """tqdm bar on stderr. run_phase0.py sets PHASE0_STAGE (e.g. "4/10") so the bar also shows where
+    this run sits in the whole sweep. Callers update it only outside the timed regions, so the bar
+    does not change any measurement. NO_PROGRESS=1 turns it off."""
+    if tqdm is None or os.environ.get("NO_PROGRESS"):
+        return _NoBar()
+    return tqdm(total=total, desc=stage_desc(desc), unit=unit, file=sys.stderr,
+                dynamic_ncols=True, mininterval=0.2, leave=True)
+
+
+def stage_desc(desc):
+    stage = os.environ.get("PHASE0_STAGE")
+    return f"[{stage}] {desc}" if stage else desc
+
+
 def gpu_info(device, fallback_sms):
     if device.type != "cuda":
         return {"name": "cpu", "sms": fallback_sms}
@@ -90,6 +125,14 @@ def versions():
             v[mod] = __import__(mod).__version__
         except Exception:
             v[mod] = None
+    # The pip CUDA libraries can differ from the toolkit torch was built with (e.g. a newer cuBLAS /
+    # CUPTI swapped in for a GPU that torch's own CUDA does not know), so record what is installed.
+    from importlib import metadata
+    for lib in ("cublas", "cuda-cupti"):
+        try:
+            v[lib] = metadata.version(f"nvidia-{lib}-cu12")
+        except Exception:
+            v[lib] = None
     return v
 
 
@@ -449,16 +492,24 @@ def cmd_step(args):
     ids = torch.randint(0, vocab, (args.batch, args.seq_len), device=device)
     tokens = args.batch * args.seq_len
     nvtx = nvtx_range(args.nvtx)
+    tag = f"{args.mode}" + (f"_d{args.density}" if args.mode == "masked" else "") + \
+          (f"_k{args.top_k}" if args.mode == "top_k" else "") + (f"_{args.tag}" if args.tag else "")
+    active = args.prof_steps
+    bar = progress(args.warmup + args.steps + 1 + active, f"{tag} warm-up")
 
-    # warm-up (also lets cuBLAS/attention pick kernels)
+    # warm-up (also lets cuBLAS/attention pick kernels). The sync per step only makes the bar
+    # follow the GPU; warm-up is not timed.
     for _ in range(args.warmup):
         train_step(model, opt, ids, nvtx)
+        sync(device)
+        bar.update(1)
     sync(device)
     check_spill(device, free_at_start, "warm-up")
 
-    # clean timing, no profiler
+    # clean timing, no profiler. The bar is updated after each step's clock stops.
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
+    bar.set_description(stage_desc(f"{tag} timed"), refresh=False)
     times = []
     for i in range(args.steps):
         t0 = time.perf_counter()
@@ -466,6 +517,8 @@ def cmd_step(args):
             train_step(model, opt, ids, nvtx)
         sync(device)
         times.append(time.perf_counter() - t0)
+        bar.set_postfix_str(f"{times[-1] * 1e3:.0f} ms/step", refresh=False)
+        bar.update(1)
     step_s = statistics.median(times)
     check_spill(device, free_at_start, "timed steps")
     peak_gib = torch.cuda.max_memory_allocated(device) / 2**30 if device.type == "cuda" else None
@@ -476,19 +529,19 @@ def cmd_step(args):
     acts = [ProfilerActivity.CPU]
     if device.type == "cuda":
         acts.append(ProfilerActivity.CUDA)
-    active = args.prof_steps
     # repeat=1 matters: with the default repeat=0 the schedule starts a new cycle
     # after the last active step, the profiler throws away the recorded events,
     # and key_averages() comes back empty (0 ms kernel time).
+    bar.set_description(stage_desc(f"{tag} profiled"), refresh=False)
     with profile(activities=acts, schedule=schedule(wait=0, warmup=1, active=active, repeat=1)) as prof:
         for _ in range(1 + active):
             train_step(model, opt, ids)
             sync(device)
             prof.step()
+            bar.update(1)
+    bar.close()
 
     os.makedirs(args.out, exist_ok=True)
-    tag = f"{args.mode}" + (f"_d{args.density}" if args.mode == "masked" else "") + \
-          (f"_k{args.top_k}" if args.mode == "top_k" else "") + (f"_{args.tag}" if args.tag else "")
     if args.trace:
         prof.export_chrome_trace(os.path.join(args.out, f"trace_{tag}.json"))
 
@@ -594,19 +647,26 @@ def cmd_wave(args):
             ts.append(s.elapsed_time(e))
         return statistics.median(ts)
 
+    counts = range(1, max_tiles + 1, args.stride)
+    bar = progress(1 + len(counts), f"wave sweep M={M}", unit="pt")
+
     # reference: one big dense dW (e.g. up_proj 8192x2048) for peak throughput
     Xb = torch.randn(M, args.in_features, device=device, dtype=dtype)
     dYb = torch.randn(M, args.out_features, device=device, dtype=dtype)
     ms_big = bench(lambda: dYb.t() @ Xb, args.reps)
     tflops_big = 2 * M * args.in_features * args.out_features / (ms_big * 1e-3) / 1e12
+    bar.update(1)
 
     rows = []
-    for n in range(1, max_tiles + 1, args.stride):
+    for n in counts:
         a = dY[:, : n * B]
         ms = bench(lambda: a.t() @ X, args.reps)
         tf = 2 * M * (n * B) * B / (ms * 1e-3) / 1e12
         rows.append({"active_tiles": n, "tiles_per_sm": round(n / sms, 3), "ms": round(ms, 4),
                      "tflops": round(tf, 2), "frac_of_dense_peak": round(tf / tflops_big, 3)})
+        bar.set_postfix_str(f"{n} tiles, {100 * tf / tflops_big:.0f}% of dense", refresh=False)
+        bar.update(1)
+    bar.close()
 
     print("\n" + "=" * 72)
     print(f"GPU {torch.cuda.get_device_name(device)} | SMs={sms} | tokens M={M} | tile={B}")
@@ -671,6 +731,7 @@ def cmd_env(args):
     print(f"python {v['python']} on {report['platform']}")
     print(f"torch {v['torch']} (CUDA {v['cuda']}, cuDNN {v['cudnn']}) | transformers {v['transformers']} "
           f"| peft {v['peft']} | triton {v['triton']}")
+    print(f"pip CUDA libraries: cuBLAS {v['cublas']} | CUPTI {v['cuda-cupti']}")
     if v["transformers"] is None:
         problems.append("transformers is not installed: pip install -r requirements.txt")
     if v["peft"] is None:
@@ -846,7 +907,8 @@ def cmd_report(args):
             f"{'on' if ref['grad_ckpt'] else 'off'}")
         if vv:
             out(f"- torch {vv.get('torch')} (CUDA {vv.get('cuda')}), transformers {vv.get('transformers')}, "
-                f"peft {vv.get('peft')}")
+                f"peft {vv.get('peft')}" + (f", cuBLAS {vv['cublas']}, CUPTI {vv.get('cuda-cupti')}"
+                                            if vv.get("cublas") else ""))
         out(f"- attention: SDPA backend `{ref.get('sdpa_backend') or 'not recorded'}`")
     out(f"- results folder: `{d}`")
     out("")
