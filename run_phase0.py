@@ -112,6 +112,7 @@ def main():
     ap.add_argument("--lora-r", type=int, default=16)
     ap.add_argument("--block", type=int, default=128)
     ap.add_argument("--steps", type=int, default=10)
+    ap.add_argument("--wave-reps", type=int, default=20, help="timing repetitions per wave point")
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--skip", nargs="+", default=[], choices=["dx_only", "lora", "top_k", "masked", "wave"],
                     help="runs to leave out")
@@ -172,6 +173,7 @@ def main():
                    "seq_len": args.seq_len, "grad_ckpt": ck, "tokens": b * args.seq_len, "sdpa": args.sdpa,
                    "densities": args.densities, "top_k": args.top_k, "lora_r": args.lora_r,
                    "block": args.block, "steps": args.steps, "warmup": args.warmup,
+                   "wave_reps": args.wave_reps,
                    "full_ft_attempts": tried, "started": datetime.now().isoformat(timespec="seconds")},
                   f, indent=2)
     run.write(f"\nsetting for every run: batch {b}, seq {args.seq_len}, grad-ckpt {'on' if ck else 'off'}\n")
@@ -198,7 +200,7 @@ def main():
     if "wave" not in args.skip:
         run.note(f"wave sweep (M = {b * args.seq_len} tokens)")
         rc = run([py, PROFILE, "wave", "--tokens", str(b * args.seq_len), "--block", str(args.block),
-                  "--out", out])
+                  "--reps", str(args.wave_reps), "--out", out])
         if rc != 0:
             failed.append(f"wave (exit {rc})")
 

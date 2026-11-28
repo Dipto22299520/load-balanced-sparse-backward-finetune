@@ -8,6 +8,8 @@ active tiles compared with the GPU's SM count.
 |---|---|
 | `run_phase0.py` | Runs the whole Phase 0 sweep in one command and writes the go / no-go report |
 | `profile_step.py` | The profiler. Sub-commands: `env`, `step`, `wave`, `report` |
+| `selftest.py` | Correctness checks for the profiler (tiny model, about 15 s) |
+| `run_overnight.py` | Long validation: self-test, then many repeats of the sweep, plus variants |
 | `requirements.txt` | Pinned Python packages (install PyTorch separately, see below) |
 
 ---
@@ -108,6 +110,34 @@ point every SM gets exactly one tile, and cuBLAS can run it near dense speed (85
 5070 Ti at M = 2048 tokens), so
 a maximum would be decided by that single point. The `info:` rows estimate the throughput at the
 real per-weight tile counts of each masked run.
+
+### Self-test and overnight validation
+
+```bash
+python selftest.py          # 8 correctness checks on a tiny model, about 15 s on a GPU
+python run_overnight.py     # self-test, then Phase 0 repeated many times on each model, then variants
+```
+`selftest.py` checks what the numbers depend on:
+- the exact backward work of every mode, with and without grad-ckpt
+- that masked gradients match the dense gradient on active tiles and are zero elsewhere
+- that LoRA adapters are bf16
+- that the profiler doesn't double-count
+- spill detection
+- the report's verdicts
+
+Run it after any change to `profile_step.py`.
+
+`run_overnight.py` repeats the full sweep (default: Llama-3.2-1B and Qwen2.5-1.5B, 12 times each,
+20 timed steps, wave sweep with 50 reps per point). Every repeat uses the setting that rep 1 picked.
+It then runs three variants on the first model:
+- `ckpt`: gradient checkpointing on
+- `block64`: 64×64 tiles
+- `math`: the slow attention path
+
+It writes `results/overnight/<gpu>/<time>/overnight_summary.md`, with the mean, spread, minimum and
+maximum of every step time and ratio, how often each check passed, and drift over the night. It stops
+starting new runs after `--hours` (default 9). On Windows it keeps the PC awake while it runs. For a
+quick dry run: `python run_overnight.py --models tiny --repeats 2 --steps 3 --wave-reps 5`.
 
 ## 4. Attention backend
 

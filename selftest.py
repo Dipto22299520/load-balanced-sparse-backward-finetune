@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""
+selftest.py - correctness checks for profile_step.py, on a tiny random Llama (1-2 minutes on a GPU).
+
+  python selftest.py
+  python selftest.py --json selftest.json      # also write the results to a file
+
+What the Phase 0 numbers depend on, checked one by one:
+  1. backward depth of every mode, with and without gradient checkpointing (exact matmul counts)
+  2. masked mode: gradients equal the dense gradient inside active tiles and are zero elsewhere,
+     and an optimizer step leaves masked-out weights unchanged
+  3. LoRA adapters are bf16 (no fp32 matmuls)
+  4. the profiler breakdown is not empty and does not count annotations
+  5. using more memory than was free exits with the out-of-memory code
+  6. the GPU architecture check (sm_86 code runs on sm_89)
+  7. the report's go / no-go verdicts on synthetic results
+  8. an attention backend other than SDPA's math path is available (warning only)
+Exit code 0 when every check passes.
+"""
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+import torch
+import torch.nn as nn
+from torch.utils._python_dispatch import TorchDispatchMode
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import profile_step as ps  # noqa: E402
+
+CUDA = torch.cuda.is_available()
+DEV = torch.device("cuda" if CUDA else "cpu")
+
+
+class SkipTest(Exception):
+    pass
+
+
+class CountLinearMatmuls(TorchDispatchMode):
+    """Counts aten.mm / aten.addmm: the nn.Linear matmuls (attention and RoPE use bmm)."""
+
+    def __init__(self):
+        super().__init__()
+        self.n = 0
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        if str(func.overloadpacket) in ("aten.mm", "aten.addmm"):
+            self.n += 1
+        return func(*args, **(kwargs or {}))
+
+
+def tiny_args(**kw):
+    a = dict(tiny=True, dtype="bf16", seq_len=64, mode="full", grad_ckpt=False, top_k=1, lora_r=8,
+             density=0.25, block=64, seed=0, model="", attn="sdpa", sdpa="auto")
+    a.update(kw)
+    return argparse.Namespace(**a)
+
+
+def build(**kw):
+    a = tiny_args(**kw)
+    torch.manual_seed(0)
+    m = ps.load_model(a, DEV)
+    m.train()
+    m, info = ps.setup_mode(m, a, 70)
+    return m, a, info
+
+
+def ids_for(m, batch=2, seq=64):
+    g = torch.Generator(device=DEV).manual_seed(1)
+    return torch.randint(0, m.config.vocab_size, (batch, seq), device=DEV, generator=g)
+
+
+# ----------------------------------------------------------------------------------------------
+def test_backward_depth():
+    """Exact nn.Linear matmul counts in backward for each mode (tiny Llama: 4 layers x 7 linears,
+    separate lm_head). dW and dX are one matmul each."""
+    m, _, _ = build(mode="full")
+    L = len(ps.decoder_layers(m))
+    per_layer = sum(isinstance(x, nn.Linear) for x in ps.decoder_layers(m)[0].modules())
+    n_lin = L * per_layer
+    expect = {
+        "full": 2 * (n_lin + 1),          # dX + dW for every linear and the lm_head
+        "dx_only": n_lin + 1,             # dX only, through every layer
+        "top_k": 2 * per_layer + 1,       # top layer dX + dW, lm_head dX; nothing below
+        "masked": 2 * (n_lin + 1) - 4,    # no lm_head dW, no dX into layer 0's q/k/v (input is frozen)
+    }
+    got = {}
+    for mode in expect:
+        for ckpt in (False, True):
+            mm, _, _ = build(mode=mode, grad_ckpt=ckpt, top_k=1)
+            loss = mm(input_ids=ids_for(mm), labels=ids_for(mm)).loss
+            with CountLinearMatmuls() as c:
+                loss.backward()
+            got[(mode, ckpt)] = c.n
+        assert got[(mode, False)] == expect[mode], (
+            f"{mode}: {got[(mode, False)]} backward linear matmuls, expected {expect[mode]} (the mode does "
+            f"more or less backward work than it should)")
+    # Checkpointing adds a forward recompute of every layer that backward goes through. PyTorch stops
+    # recomputing once it has what backward needs, so a layer costs <= per_layer matmuls. top_k=1 must
+    # recompute exactly one layer; full / dx_only / masked must recompute all L layers.
+    extra = {m: got[(m, True)] - got[(m, False)] for m in expect}
+    assert 0 < extra["top_k"] <= per_layer, f"top_k=1 recompute is {extra['top_k']} matmuls, not one layer"
+    for m in ("full", "dx_only", "masked"):
+        assert extra[m] == L * extra["top_k"], (
+            f"{m}: grad-ckpt recompute is {extra[m]} matmuls, expected {L} layers x {extra['top_k']}")
+    return {f"{k[0]}{'+ckpt' if k[1] else ''}": v for k, v in got.items()}
+
+
+def test_masked_gradients():
+    """Masked dW equals the dense dW on active tiles and is exactly zero elsewhere (fp32), and a
+    fused AdamW step does not move masked-out weights."""
+    full, _, _ = build(mode="full", dtype="fp32")
+    masked, a, info = build(mode="masked", dtype="fp32", density=0.25, block=64)
+    ids = ids_for(full)
+    full(input_ids=ids, labels=ids).loss.backward()
+    masked(input_ids=ids, labels=ids).loss.backward()
+    B, checked = a.block, 0
+    fmods = dict(ps.decoder_layers(full).named_modules())
+    for name, mod in ps.decoder_layers(masked).named_modules():
+        if not isinstance(mod, nn.Linear):
+            continue
+        g, ref = mod.weight.grad, fmods[name].weight.grad
+        to, ti = g.shape[0] // B, g.shape[1] // B
+        gt, rt = g.reshape(to, B, ti, B), ref.reshape(to, B, ti, B)
+        active = gt.abs().amax(dim=(1, 3)) > 0
+        k = max(1, round(a.density * to * ti))
+        assert int(active.sum()) == k, f"{name}: {int(active.sum())} active tiles, expected {k}"
+        on = active[:, None, :, None].expand_as(gt)
+        assert torch.allclose(gt[on], rt[on], rtol=1e-5, atol=1e-7), f"{name}: active tiles differ from dense dW"
+        assert (gt[~on] == 0).all(), f"{name}: gradient outside active tiles is not zero"
+        checked += 1
+    # one optimizer step must not move weights outside the active tiles
+    before = {n: p.detach().clone() for n, p in masked.named_parameters() if p.requires_grad}
+    opt = ps.make_optimizer(masked, a, DEV)
+    opt.step()
+    for name, mod in ps.decoder_layers(masked).named_modules():
+        if not isinstance(mod, nn.Linear):
+            continue
+        W = mod.weight
+        pname = next(n for n, p in masked.named_parameters() if p is W)
+        to, ti = W.shape[0] // B, W.shape[1] // B
+        moved = (W.detach() != before[pname]).reshape(to, B, ti, B).any(dim=3).any(dim=1)
+        active = (W.grad.reshape(to, B, ti, B).abs().amax(dim=(1, 3)) > 0)
+        assert not (moved & ~active).any(), f"{name}: optimizer moved weights outside the active tiles"
+    return {"weights_checked": checked, "tiles_per_weight_example": info["tile_census"][0]}
+
+
+def test_lora_bf16():
+    m, _, info = build(mode="lora")
+    dtypes = {str(p.dtype) for p in m.parameters() if p.requires_grad}
+    assert dtypes == {"torch.bfloat16"}, f"LoRA trainable params have dtypes {dtypes}, expected only bf16"
+    return {"adapter_dtype": info.get("lora_adapter_dtype")}
+
+
+def test_profiler_breakdown():
+    if not CUDA:
+        raise SkipTest("needs a CUDA GPU")
+    with tempfile.TemporaryDirectory() as d:
+        cmd = [sys.executable, os.path.join(HERE, "profile_step.py"), "step", "--tiny", "--mode", "full",
+               "--steps", "3", "--warmup", "1", "--prof-steps", "2", "--out", d]
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        assert p.returncode == 0, f"profile_step.py step failed:\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}"
+        r = json.load(open(os.path.join(d, "step_full.json")))
+    assert r.get("gpu_kernel_ms_per_step", 0) > 0, "kernel breakdown is empty (profiler schedule problem)"
+    names = [k["name"] for k in r["top_kernels"]]
+    bad = [n for n in names if n.startswith("ProfilerStep") or "#" in n]
+    assert not bad, f"profiler annotations counted as kernels: {bad}"
+    total = sum(r["breakdown_ms_per_step"].values())
+    assert abs(total - r["gpu_kernel_ms_per_step"]) < 0.05 * r["gpu_kernel_ms_per_step"] + 0.02, \
+        "breakdown buckets do not add up to the kernel total"
+    if r.get("sdpa_backend") not in (None, "math"):
+        assert r["breakdown_ms_per_step"].get("attention", 0) > 0, "no kernels classified as attention"
+    return {"kernel_ms": r["gpu_kernel_ms_per_step"], "busy": r["gpu_busy_frac_approx"],
+            "sdpa": r.get("sdpa_backend")}
+
+
+def test_spill_check():
+    if not CUDA:
+        raise SkipTest("needs a CUDA GPU")
+    x = torch.empty(64 * 2**20, dtype=torch.uint8, device=DEV)   # make sure something is reserved
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            ps.check_spill(DEV, 1, "selftest")
+    except SystemExit as e:
+        assert e.code == ps.EXIT_OOM, f"exit code {e.code}, expected {ps.EXIT_OOM}"
+        return {"exit_code": e.code}
+    finally:
+        del x
+    raise AssertionError("check_spill did not exit although usage was above the free memory")
+
+
+def test_arch_supported():
+    cases = [((8, 9), ["sm_80", "sm_86", "sm_90"], True),      # Ada runs sm_86 code
+             ((12, 0), ["sm_80", "sm_90", "sm_100"], False),    # Blackwell consumer needs sm_120/PTX
+             ((12, 0), ["sm_80", "sm_120"], True),
+             ((12, 1), ["sm_80", "sm_120"], True),              # GB10 (sm_121) runs sm_120 code
+             ((12, 0), ["sm_80", "compute_90"], True),          # PTX JIT
+             ((7, 5), ["sm_80", "sm_86"], False)]
+    for cc, archs, want in cases:
+        assert ps.arch_supported(cc, archs) == want, f"arch_supported({cc}, {archs}) != {want}"
+    return {"cases": len(cases)}
+
+
+def _write_results(d, full=100.0, dx=70.0, m5=95.0, wave_frac=0.3, batch2=2, with_wave=True):
+    def step(mode, ms, batch=2, **extra):
+        r = {"mode": mode, "model": "synthetic", "gpu": {"name": "TestGPU", "sms": 10}, "batch": batch,
+             "seq_len": 1024, "dtype": "bf16", "grad_ckpt": False, "sdpa_backend": "cudnn", "tag": "",
+             "step_ms_median": ms, "step_ms_all": [ms] * 5, "step_spread": 1.0,
+             "tokens_per_s": 2048 / ms * 1e3, "peak_mem_gib": 1.0,
+             "breakdown_ms_per_step": {"matmul": ms / 2}, "gpu_busy_frac_approx": 0.9,
+             "density": None, "top_k": None, "lora_r": None}
+        r.update(extra)
+        return r
+    runs = {"full": step("full", full), "dx_only": step("dx_only", dx, batch=batch2),
+            "lora": step("lora", 90.0, lora_r=16), "top_k_k4": step("top_k", 60.0, top_k=4),
+            "masked_d0.05": step("masked", m5, density=0.05, block=128, tile_census=[])}
+    for k, r in runs.items():
+        with open(os.path.join(d, f"step_{k}.json"), "w") as f:
+            json.dump(r, f)
+        time.sleep(0.01)
+    if with_wave:
+        rows = [{"active_tiles": n, "tiles_per_sm": n / 10, "ms": 0.01, "tflops": 1.0,
+                 "frac_of_dense_peak": wave_frac} for n in range(1, 31)]
+        with open(os.path.join(d, "wave_M2048_B128.json"), "w") as f:
+            json.dump({"gpu": "TestGPU", "sms": 10, "tokens": 2048, "block": 128,
+                       "dense_ref": {"shape": [8192, 2048], "ms": 1.0, "tflops": 100.0}, "rows": rows}, f)
+
+
+def test_report_verdicts():
+    cases = [("GO", {}), ("NO-GO", {"dx": 90.0}), ("HOLD", {"m5": 85.0}), ("HOLD", {"wave_frac": 0.7}),
+             ("INCOMPLETE", {"with_wave": False})]
+    for want, kw in cases:
+        with tempfile.TemporaryDirectory() as d:
+            _write_results(d, **kw)
+            with contextlib.redirect_stdout(io.StringIO()):
+                ps.cmd_report(argparse.Namespace(dir=d))
+            s = json.load(open(os.path.join(d, "summary.json")))
+            assert s["verdict"].startswith(want), f"{kw}: verdict '{s['verdict'][:40]}', expected {want}"
+    with tempfile.TemporaryDirectory() as d:
+        _write_results(d, batch2=1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ps.cmd_report(argparse.Namespace(dir=d))
+        s = json.load(open(os.path.join(d, "summary.json")))
+        assert s["settings_consistent"] is False, "mixed batch sizes were not flagged"
+    return {"cases": len(cases) + 1}
+
+
+def test_attention_backend():
+    if not CUDA:
+        raise SkipTest("needs a CUDA GPU")
+    m, a, _ = build(mode="full")
+    name = ps.pick_sdpa_for_model(m, 64, "auto")
+    assert name in ps.SDPA_ORDER, f"no SDPA backend works ({name})"
+    ps.use_sdpa_backend("flash")          # restore defaults for anything that runs after
+    for f in (torch.backends.cuda.enable_cudnn_sdp, torch.backends.cuda.enable_mem_efficient_sdp,
+              torch.backends.cuda.enable_math_sdp):
+        f(True)
+    return {"auto_backend": name, "warning": "only the slow math path works" if name == "math" else None}
+
+
+TESTS = [test_backward_depth, test_masked_gradients, test_lora_bf16, test_profiler_breakdown,
+         test_spill_check, test_arch_supported, test_report_verdicts, test_attention_backend]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--json", default="", help="also write the results to this file")
+    args = ap.parse_args()
+    print(f"selftest on {torch.cuda.get_device_name(0) if CUDA else 'CPU'} | torch {torch.__version__} | "
+          f"transformers {ps.versions()['transformers']} | peft {ps.versions()['peft']}")
+    results, failed = {}, 0
+    for t in TESTS:
+        t0 = time.time()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                detail = t()
+            status = "PASS"
+        except SkipTest as e:
+            status, detail = "SKIP", str(e)
+        except Exception as e:
+            status, detail = "FAIL", f"{type(e).__name__}: {e}"
+            failed += 1
+            traceback.print_exc()
+        results[t.__name__] = {"status": status, "detail": detail, "seconds": round(time.time() - t0, 1)}
+        print(f"{status:<5} {t.__name__:<26} {time.time() - t0:5.1f} s   {json.dumps(detail, default=str)[:150]}")
+    print(f"\n{len(TESTS) - failed} of {len(TESTS)} checks passed" + ("" if not failed else f", {failed} FAILED"))
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump({"failed": failed, "results": results}, f, indent=2, default=str)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
