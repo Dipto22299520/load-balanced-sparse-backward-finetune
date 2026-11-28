@@ -1,0 +1,1145 @@
+#!/usr/bin/env python3
+"""
+profile_step.py - Phase 0 profiling for the sparse W-pass fine-tuning plan.
+
+Sub-commands:
+
+  env    : check the GPU, the software versions, and access to the model.
+  step   : run one fine-tuning setup and split GPU time into
+           matmul / attention / optimizer / other kernels / idle gaps.
+  wave   : time a weight-gradient-shaped matmul while growing the number of
+           active 128x128 tiles, to show how throughput depends on tiles vs SMs.
+  report : read a results folder and print the Phase 0 go / no-go checks.
+
+To run the whole Phase 0 sweep in one go, use run_phase0.py.
+
+Modes for `step`:
+  full     all weights trainable (baseline)
+  dx_only  all weights frozen, but gradients still flow back through every
+           layer (dX only, no dW, no optimizer). This is the SPEED CEILING.
+  lora     LoRA on all linear layers (needs `peft`)
+  top_k    only the top K decoder layers trainable
+  masked   today's usual sparse FT: every linear weight gets a dense dW,
+           then a random block mask zeroes most of it (expect ~no speedup).
+           Also prints a tile census (active tiles per weight vs SM count).
+
+Examples:
+  python profile_step.py step --model meta-llama/Llama-3.2-1B --mode full
+  python profile_step.py step --model meta-llama/Llama-3.2-1B --mode dx_only
+  python profile_step.py step --model meta-llama/Llama-3.2-1B --mode lora
+  python profile_step.py step --model meta-llama/Llama-3.2-1B --mode top_k --top-k 4
+  python profile_step.py step --model meta-llama/Llama-3.2-1B --mode masked --density 0.05
+  python profile_step.py wave --tokens 2048
+  python profile_step.py step --tiny --mode masked     # smoke test, no download
+  python profile_step.py env --model meta-llama/Llama-3.2-1B
+  python profile_step.py report --dir results
+
+Needs: torch (a build that supports your GPU), transformers; peft for --mode lora.
+Results go to ./results/*.json (and a Chrome trace with --trace).
+"""
+
+import argparse
+import glob
+import json
+import os
+import platform
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+import warnings
+from collections import defaultdict
+from datetime import datetime
+
+import torch
+import torch.nn as nn
+
+EXIT_OOM = 3            # run_phase0.py uses this to retry with a smaller config
+EXIT_ENV_PROBLEM = 2
+
+
+# ----------------------------------------------------------------------------
+# helpers
+# ----------------------------------------------------------------------------
+
+def get_device():
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def sync(device):
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+
+
+def gpu_info(device, fallback_sms):
+    if device.type != "cuda":
+        return {"name": "cpu", "sms": fallback_sms}
+    p = torch.cuda.get_device_properties(device)
+    return {"name": p.name, "sms": p.multi_processor_count,
+            "total_mem_gib": round(p.total_memory / 2**30, 2)}
+
+
+def versions():
+    v = {"python": platform.python_version(), "torch": torch.__version__,
+         "cuda": torch.version.cuda,
+         "cudnn": torch.backends.cudnn.version() if torch.backends.cudnn.is_available() else None}
+    for mod in ("transformers", "peft", "triton"):
+        try:
+            v[mod] = __import__(mod).__version__
+        except Exception:
+            v[mod] = None
+    return v
+
+
+def decoder_layers(model):
+    """Llama/Qwen/Mistral/Gemma-style HF models keep layers at model.model.layers."""
+    base = getattr(model, "model", model)
+    layers = getattr(base, "layers", None)
+    if layers is None:
+        raise SystemExit("Could not find model.model.layers. This script expects a "
+                         "Llama-style Hugging Face causal LM.")
+    return layers
+
+
+# ----------------------------------------------------------------------------
+# model + modes
+# ----------------------------------------------------------------------------
+
+def load_model(args, device):
+    from transformers import AutoModelForCausalLM, LlamaConfig, LlamaForCausalLM
+
+    dtype = torch.bfloat16 if args.dtype == "bf16" else torch.float32
+    if args.tiny:
+        cfg = LlamaConfig(vocab_size=1024, hidden_size=256, intermediate_size=1024,
+                          num_hidden_layers=4, num_attention_heads=4,
+                          num_key_value_heads=2, max_position_embeddings=max(2048, args.seq_len))
+        model = LlamaForCausalLM(cfg)
+    else:
+        import transformers
+        from packaging import version
+        # transformers >= 4.56 calls it `dtype`; older versions call it `torch_dtype`
+        dkey = "dtype" if version.parse(transformers.__version__) >= version.parse("4.56") else "torch_dtype"
+        model = AutoModelForCausalLM.from_pretrained(
+            args.model, attn_implementation=args.attn, **{dkey: dtype})
+    model.to(device=device, dtype=dtype)
+    model.config.use_cache = False
+    return model
+
+
+# ----------------------------------------------------------------------------
+# attention backend
+# ----------------------------------------------------------------------------
+# PyTorch's SDPA silently falls back to its "math" path (fp32, ~10x slower) when no fused
+# kernel fits. That happens for GQA models (Llama-3.2, Qwen2.5) on builds without
+# FlashAttention, e.g. the Windows wheels. The math path adds the same large cost to every
+# mode and pulls full / dx_only toward 1, so we pick the backend explicitly and record it.
+
+SDPA_ORDER = ["flash", "cudnn", "efficient", "math"]
+
+
+def _sdpa_enum(name):
+    from torch.nn.attention import SDPBackend
+    return {"flash": SDPBackend.FLASH_ATTENTION, "cudnn": SDPBackend.CUDNN_ATTENTION,
+            "efficient": SDPBackend.EFFICIENT_ATTENTION, "math": SDPBackend.MATH}[name]
+
+
+def use_sdpa_backend(name):
+    """Allow only this backend for the rest of the process (forward, backward and recompute)."""
+    torch.backends.cuda.enable_flash_sdp(name == "flash")
+    torch.backends.cuda.enable_cudnn_sdp(name == "cudnn")
+    torch.backends.cuda.enable_mem_efficient_sdp(name == "efficient")
+    torch.backends.cuda.enable_math_sdp(name == "math")
+
+
+def pick_sdpa_for_model(model, seq_len, choice="auto"):
+    """First backend that runs a short real forward + backward of this model (so masks, GQA and
+    head_dim are exactly what training will use). Weights get no gradients during the probe."""
+    from torch.nn.attention import sdpa_kernel
+    device = next(model.parameters()).device
+    ids = torch.randint(0, model.config.vocab_size, (1, min(seq_len, 256)), device=device)
+    saved = [(p, p.requires_grad) for p in model.parameters()]
+    for p, _ in saved:
+        p.requires_grad_(False)
+    hook = model.get_input_embeddings().register_forward_hook(lambda m, i, o: o.requires_grad_(True))
+    try:
+        for name in (SDPA_ORDER if choice == "auto" else [choice]):
+            try:
+                with warnings.catch_warnings(), sdpa_kernel(_sdpa_enum(name)):
+                    warnings.simplefilter("ignore")
+                    model(input_ids=ids, labels=ids).loss.backward()
+                torch.cuda.synchronize()
+                return name
+            except torch.cuda.OutOfMemoryError:
+                raise                       # a real OOM, not "backend unsupported" (exit code 3)
+            except RuntimeError:
+                continue
+        return None
+    finally:
+        hook.remove()
+        for p, rg in saved:
+            p.requires_grad_(rg)
+        model.zero_grad(set_to_none=True)
+
+
+def probe_sdpa_for_config(cfg, batch, seq_len, dtype):
+    """Cheaper check from the config only (used by `env`, before weights are downloaded)."""
+    import torch.nn.functional as F
+    from torch.nn.attention import sdpa_kernel
+    H = cfg.num_attention_heads
+    KV = getattr(cfg, "num_key_value_heads", None) or H
+    D = getattr(cfg, "head_dim", None) or cfg.hidden_size // H
+    S = min(seq_len, 512)
+    q = torch.randn(batch, H, S, D, device="cuda", dtype=dtype, requires_grad=True)
+    k = torch.randn(batch, KV, S, D, device="cuda", dtype=dtype, requires_grad=True)
+    v = torch.randn(batch, KV, S, D, device="cuda", dtype=dtype, requires_grad=True)
+    works = []
+    for name in SDPA_ORDER:
+        try:
+            with warnings.catch_warnings(), sdpa_kernel(_sdpa_enum(name)):
+                warnings.simplefilter("ignore")
+                F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=KV < H).float().sum().backward()
+            torch.cuda.synchronize()
+            works.append(name)
+        except (RuntimeError, TypeError):
+            continue
+    return works, {"heads": H, "kv_heads": KV, "head_dim": D, "gqa": KV < H}
+
+
+def attach_block_masks(model, args, sms):
+    """Random block mask on every decoder nn.Linear weight.
+    The full dense dW is still computed by autograd; the hook only zeroes it.
+    Optimizer state stays full-size. This mimics most current sparse-FT code."""
+    B = args.block
+    gen = torch.Generator().manual_seed(args.seed)
+    census = defaultdict(lambda: {"shape": None, "tiles": 0, "active": 0, "count": 0})
+    skipped = []
+
+    for name, mod in decoder_layers(model).named_modules():
+        if not isinstance(mod, nn.Linear):
+            continue
+        W = mod.weight
+        out_f, in_f = W.shape
+        if out_f % B or in_f % B:
+            skipped.append(f"{name} {tuple(W.shape)}")
+            continue
+        to, ti = out_f // B, in_f // B
+        n = to * ti
+        k = max(1, round(args.density * n))
+        idx = torch.randperm(n, generator=gen)[:k]
+        m = torch.zeros(n, dtype=W.dtype)
+        m[idx] = 1
+        m = m.view(to, 1, ti, 1).to(W.device)
+
+        def hook(grad, m=m, to=to, ti=ti, B=B):
+            return (grad.reshape(to, B, ti, B) * m).reshape(grad.shape)
+
+        W.requires_grad_(True)
+        W.register_hook(hook)
+
+        kind = name.split(".")[-1]
+        c = census[kind]
+        c["shape"] = [out_f, in_f]
+        c["tiles"] = n
+        c["active"] = k
+        c["count"] += 1
+
+    table = []
+    for kind, c in census.items():
+        table.append({"weight": kind, "shape": c["shape"], "tiles_per_weight": c["tiles"],
+                      "active_per_weight": c["active"], "n_weights": c["count"],
+                      "active_vs_sms": round(c["active"] / sms, 2)})
+    return {"tile_census": table, "skipped_not_divisible": skipped}
+
+
+def setup_mode(model, args, sms):
+    for p in model.parameters():
+        p.requires_grad_(False)
+    info = {}
+
+    if args.mode == "full":
+        for p in model.parameters():
+            p.requires_grad_(True)
+
+    elif args.mode == "dx_only":
+        # Make the embedding output require grad, so backward runs dX through
+        # every layer while no weight gets a gradient.
+        model.enable_input_require_grads()
+
+    elif args.mode == "lora":
+        from peft import LoraConfig, get_peft_model
+        cfg = LoraConfig(r=args.lora_r, lora_alpha=2 * args.lora_r, lora_dropout=0.0,
+                         target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
+                                         "gate_proj", "up_proj", "down_proj"],
+                         task_type="CAUSAL_LM")
+        model = get_peft_model(model, cfg)
+
+    elif args.mode == "top_k":
+        layers = decoder_layers(model)
+        k = min(args.top_k, len(layers))
+        for layer in layers[len(layers) - k:]:
+            for p in layer.parameters():
+                p.requires_grad_(True)
+
+    elif args.mode == "masked":
+        info = attach_block_masks(model, args, sms)
+
+    else:
+        raise SystemExit(f"unknown mode {args.mode}")
+
+    if args.grad_ckpt:
+        if hasattr(model, "activation_checkpointing_enable"):   # transformers v5+
+            model.activation_checkpointing_enable(activation_checkpointing_kwargs={"use_reentrant": False})
+        else:
+            model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        # Non-reentrant checkpointing does not need inputs that require grad. But transformers
+        # (v5 always, for input_ids models) calls enable_input_require_grads() inside the call
+        # above. That makes backward run dX through every layer, even frozen ones: for top_k it
+        # turns the short backward into a full-depth one, and for lora/masked it adds layer 0's
+        # dX. Only dx_only wants it (and enabled it above), so remove it for the other modes.
+        if args.mode != "dx_only" and getattr(model, "_require_grads_hook", None) is not None:
+            model.disable_input_require_grads()
+
+    total = sum(p.numel() for p in model.parameters())
+    trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    info["params_total"] = total
+    info["params_with_grad"] = trainable
+    if args.mode == "masked":
+        active = sum(r["active_per_weight"] * r["n_weights"] for r in info["tile_census"]) * args.block ** 2
+        info["params_actually_trained"] = active
+    return model, info
+
+
+def make_optimizer(model, args, device):
+    params = [p for p in model.parameters() if p.requires_grad]
+    if not params:
+        return None
+    wd = 0.0 if args.mode == "masked" else 0.01  # decay would move masked-out weights
+    kw = {"lr": 1e-5, "weight_decay": wd}
+    if device.type == "cuda":
+        kw["fused"] = True
+    return torch.optim.AdamW(params, **kw)
+
+
+class _NoNvtx:
+    def __call__(self, name):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def nvtx_range(enabled):
+    """NVTX markers (forward / backward / optimizer) for Nsight Systems timelines."""
+    return torch.cuda.nvtx.range if enabled and torch.cuda.is_available() else _NoNvtx()
+
+
+def train_step(model, opt, ids, nvtx=None):
+    nvtx = nvtx or _NoNvtx()
+    with nvtx("forward"):
+        out = model(input_ids=ids, labels=ids)
+    with nvtx("backward"):
+        out.loss.backward()
+    if opt is not None:
+        with nvtx("optimizer"):
+            opt.step()
+            opt.zero_grad(set_to_none=True)
+    return out.loss.detach()
+
+
+# ----------------------------------------------------------------------------
+# kernel classification
+# ----------------------------------------------------------------------------
+
+ATTN_KEYS = ("flash", "fmha", "attention", "sdpa", "attn")
+MATMUL_KEYS = ("gemm", "cutlass", "xmma", "cublas", "nvjet", "matmul", "gemv", "wgmma",
+               "sm80_", "sm86_", "sm89_", "sm90_", "sm100_", "sm120_", "ampere_", "hopper_")
+OPT_KEYS = ("adam", "multi_tensor", "foreach", "fused_adam")
+
+
+def classify(kernel_name):
+    n = kernel_name.lower()
+    if any(s in n for s in ATTN_KEYS):
+        return "attention"
+    if any(s in n for s in MATMUL_KEYS):
+        return "matmul"
+    if any(s in n for s in OPT_KEYS):
+        return "optimizer"
+    if "memcpy" in n or "memset" in n:
+        return "memcpy/memset"
+    return "other"
+
+
+def gpu_kernel_breakdown(prof):
+    """Sum self device time of GPU kernels by category (microseconds)."""
+    from torch.autograd import DeviceType
+    buckets = defaultdict(float)
+    kernels = []
+    for evt in prof.key_averages():
+        if evt.device_type != DeviceType.CUDA:
+            continue
+        # record_function ranges (ProfilerStep#, Optimizer.step#AdamW.step, ...) also show up as
+        # CUDA events spanning their kernels. Counting them would double the GPU time.
+        if getattr(evt, "is_user_annotation", False) or evt.key.startswith("ProfilerStep") \
+                or "#" in evt.key:
+            continue
+        t = getattr(evt, "self_device_time_total", None)
+        if t is None:
+            t = getattr(evt, "self_cuda_time_total", 0.0)
+        if not t:
+            continue
+        buckets[classify(evt.key)] += t
+        kernels.append((t, evt.key, evt.count))
+    kernels.sort(reverse=True)
+    return dict(buckets), kernels[:15]
+
+
+# ----------------------------------------------------------------------------
+# step command
+# ----------------------------------------------------------------------------
+
+def can_spill_to_host():
+    """On Windows (and WSL, which uses the Windows driver) the NVIDIA driver can spill GPU memory
+    into system RAM instead of raising out-of-memory ("CUDA Sysmem Fallback Policy")."""
+    return platform.system() == "Windows" or "microsoft" in platform.release().lower()
+
+
+def check_spill(device, free_at_start, where):
+    """Treat 'used more than the free VRAM' as out of memory: with sysmem fallback the run
+    would not crash, it would just get several times slower and the timings would be wrong."""
+    if device.type != "cuda":
+        return
+    limit = free_at_start * (0.97 if can_spill_to_host() else 1.0)
+    peak = torch.cuda.max_memory_reserved(device)
+    if peak > limit:
+        print(f"\nGPU memory reserved by PyTorch peaked at {peak / 2**30:.2f} GiB ({where}), more than the "
+              f"{free_at_start / 2**30:.2f} GiB of VRAM that was free at the start. The driver is spilling "
+              "into system RAM, which makes steps much slower, so this run counts as out of memory.",
+              file=sys.stderr)
+        sys.exit(EXIT_OOM)
+
+
+def cmd_step(args):
+    device = get_device()
+    torch.manual_seed(args.seed)
+    info_gpu = gpu_info(device, args.sms)
+    sms = info_gpu["sms"]
+    free_at_start = torch.cuda.mem_get_info(device)[0] if device.type == "cuda" else None
+
+    model = load_model(args, device)
+    model.train()
+    sdpa = None
+    if device.type == "cuda" and (args.tiny or args.attn == "sdpa"):
+        sdpa = pick_sdpa_for_model(model, args.seq_len, args.sdpa)
+        if sdpa is None:
+            raise SystemExit(f"SDPA backend '{args.sdpa}' does not run this model on this GPU. "
+                             "Use --sdpa auto.")
+        use_sdpa_backend(sdpa)
+        print(f"attention: SDPA backend '{sdpa}'" + (" (requested)" if args.sdpa != "auto" else " (auto)"))
+        if sdpa == "math":
+            print("WARNING: attention runs on SDPA's math path (fp32, much slower). That adds the same "
+                  "cost to every mode and pulls full / dx_only toward 1. See README, 'Attention backend'.")
+    model, info = setup_mode(model, args, sms)
+    opt = make_optimizer(model, args, device)
+    vocab = model.config.vocab_size
+    ids = torch.randint(0, vocab, (args.batch, args.seq_len), device=device)
+    tokens = args.batch * args.seq_len
+    nvtx = nvtx_range(args.nvtx)
+
+    # warm-up (also lets cuBLAS/attention pick kernels)
+    for _ in range(args.warmup):
+        train_step(model, opt, ids, nvtx)
+    sync(device)
+    check_spill(device, free_at_start, "warm-up")
+
+    # clean timing, no profiler
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    times = []
+    for i in range(args.steps):
+        t0 = time.perf_counter()
+        with nvtx(f"step {i}"):
+            train_step(model, opt, ids, nvtx)
+        sync(device)
+        times.append(time.perf_counter() - t0)
+    step_s = statistics.median(times)
+    check_spill(device, free_at_start, "timed steps")
+    peak_gib = torch.cuda.max_memory_allocated(device) / 2**30 if device.type == "cuda" else None
+    peak_reserved_gib = torch.cuda.max_memory_reserved(device) / 2**30 if device.type == "cuda" else None
+
+    # profiled steps
+    from torch.profiler import ProfilerActivity, profile, schedule
+    acts = [ProfilerActivity.CPU]
+    if device.type == "cuda":
+        acts.append(ProfilerActivity.CUDA)
+    active = args.prof_steps
+    # repeat=1 matters: with the default repeat=0 the schedule starts a new cycle
+    # after the last active step, the profiler throws away the recorded events,
+    # and key_averages() comes back empty (0 ms kernel time).
+    with profile(activities=acts, schedule=schedule(wait=0, warmup=1, active=active, repeat=1)) as prof:
+        for _ in range(1 + active):
+            train_step(model, opt, ids)
+            sync(device)
+            prof.step()
+
+    os.makedirs(args.out, exist_ok=True)
+    tag = f"{args.mode}" + (f"_d{args.density}" if args.mode == "masked" else "") + \
+          (f"_k{args.top_k}" if args.mode == "top_k" else "") + (f"_{args.tag}" if args.tag else "")
+    if args.trace:
+        prof.export_chrome_trace(os.path.join(args.out, f"trace_{tag}.json"))
+
+    result = {
+        "mode": args.mode, "model": "tiny" if args.tiny else args.model, "gpu": info_gpu,
+        "batch": args.batch, "seq_len": args.seq_len, "dtype": args.dtype,
+        "grad_ckpt": args.grad_ckpt, "attn": args.attn, "sdpa_backend": sdpa,
+        "density": args.density if args.mode == "masked" else None,
+        "block": args.block if args.mode == "masked" else None,
+        "top_k": args.top_k if args.mode == "top_k" else None,
+        "lora_r": args.lora_r if args.mode == "lora" else None,
+        "tag": args.tag, "warmup": args.warmup, "steps": args.steps, "seed": args.seed,
+        "versions": versions(), "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "step_ms_median": round(step_s * 1e3, 2),
+        "step_ms_all": [round(t * 1e3, 2) for t in times],
+        "tokens_per_s": round(tokens / step_s, 1),
+        "peak_mem_gib": round(peak_gib, 3) if peak_gib is not None else None,
+        "peak_reserved_gib": round(peak_reserved_gib, 3) if peak_reserved_gib is not None else None,
+        "free_vram_at_start_gib": round(free_at_start / 2**30, 3) if free_at_start is not None else None,
+        "step_spread": round(max(times) / step_s, 3),
+        **info,
+    }
+
+    print("\n" + "=" * 72)
+    print(f"mode={tag}  model={result['model']}  device={info_gpu['name']} ({sms} SMs)")
+    pt, pg = info["params_total"], info["params_with_grad"]
+    print(f"params with grad: {pg:,} / {pt:,} ({100 * pg / pt:.2f}%)")
+    if "params_actually_trained" in info:
+        pa = info["params_actually_trained"]
+        print(f"params actually trained (unmasked): {pa:,} ({100 * pa / pt:.2f}%)")
+    mem = f"{peak_gib:.2f} GiB" if peak_gib is not None else "n/a (cpu)"
+    print(f"step time (median of {args.steps}): {step_s * 1e3:.1f} ms | "
+          f"tokens/s: {tokens / step_s:,.0f} | peak mem: {mem}")
+
+    if device.type == "cuda":
+        buckets, top = gpu_kernel_breakdown(prof)
+        kern_ms = sum(buckets.values()) / 1e3 / active
+        busy = kern_ms / (step_s * 1e3)
+        result["gpu_kernel_ms_per_step"] = round(kern_ms, 2)
+        result["gpu_busy_frac_approx"] = round(busy, 3)
+        result["breakdown_ms_per_step"] = {k: round(v / 1e3 / active, 2) for k, v in buckets.items()}
+        result["top_kernels"] = [{"ms_per_step": round(t / 1e3 / active, 3), "name": n[:120],
+                                  "calls": c} for t, n, c in top]
+        print(f"GPU kernel time per step: {kern_ms:.1f} ms  "
+              f"(busy ~{100 * busy:.0f}%, gaps/launch overhead ~{100 * max(0, 1 - busy):.0f}%)")
+        for k, v in sorted(result["breakdown_ms_per_step"].items(), key=lambda x: -x[1]):
+            print(f"   {k:<14} {v:9.1f} ms  {100 * v / kern_ms:5.1f}%")
+        print("top kernels:")
+        for row in result["top_kernels"][:8]:
+            print(f"   {row['ms_per_step']:8.2f} ms  x{row['calls']:<5} {row['name'][:80]}")
+        print("note: 'busy' compares profiled kernel time with un-profiled wall time; "
+              "treat it as approximate.")
+    else:
+        print("(CPU run: no GPU kernel breakdown. This was a smoke test.)")
+
+    if args.mode == "masked":
+        print(f"\ntile census (block={args.block}, density={args.density}, SMs={sms}):")
+        print(f"   {'weight':<10} {'shape':<14} {'tiles':>7} {'active':>7} {'active/SMs':>11}")
+        for r in info["tile_census"]:
+            shape = f"{r['shape'][0]}x{r['shape'][1]}"
+            print(f"   {r['weight']:<10} {shape:<14} {r['tiles_per_weight']:>7} "
+                  f"{r['active_per_weight']:>7} {r['active_vs_sms']:>11}")
+        if info["skipped_not_divisible"]:
+            print(f"   skipped (shape not divisible by {args.block}): "
+                  f"{len(info['skipped_not_divisible'])} weights")
+
+    path = os.path.join(args.out, f"step_{tag}.json")
+    with open(path, "w") as f:
+        json.dump(result, f, indent=2)
+    print(f"\nsaved {path}")
+
+
+# ----------------------------------------------------------------------------
+# wave command
+# ----------------------------------------------------------------------------
+
+def cmd_wave(args):
+    device = get_device()
+    if device.type != "cuda":
+        raise SystemExit("wave needs a CUDA GPU")
+    sms = torch.cuda.get_device_properties(device).multi_processor_count
+    B, M = args.block, args.tokens
+    max_tiles = args.max_tiles or 3 * sms
+    dtype = torch.bfloat16
+
+    # dW tile = dY[:, rows]^T @ X[:, cols]  -> (B x B), reduced over M tokens.
+    # n active tiles stacked in one column: (n*B x M) @ (M x B).
+    # Contiguous slices make this an optimistic lower bound on real gather cost.
+    dY = torch.randn(M, max_tiles * B, device=device, dtype=dtype)
+    X = torch.randn(M, B, device=device, dtype=dtype)
+
+    def bench(fn, reps):
+        for _ in range(3):
+            fn()
+        torch.cuda.synchronize()
+        ts = []
+        for _ in range(reps):
+            s, e = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+            s.record()
+            fn()
+            e.record()
+            torch.cuda.synchronize()
+            ts.append(s.elapsed_time(e))
+        return statistics.median(ts)
+
+    # reference: one big dense dW (e.g. up_proj 8192x2048) for peak throughput
+    Xb = torch.randn(M, args.in_features, device=device, dtype=dtype)
+    dYb = torch.randn(M, args.out_features, device=device, dtype=dtype)
+    ms_big = bench(lambda: dYb.t() @ Xb, args.reps)
+    tflops_big = 2 * M * args.in_features * args.out_features / (ms_big * 1e-3) / 1e12
+
+    rows = []
+    for n in range(1, max_tiles + 1, args.stride):
+        a = dY[:, : n * B]
+        ms = bench(lambda: a.t() @ X, args.reps)
+        tf = 2 * M * (n * B) * B / (ms * 1e-3) / 1e12
+        rows.append({"active_tiles": n, "tiles_per_sm": round(n / sms, 3), "ms": round(ms, 4),
+                     "tflops": round(tf, 2), "frac_of_dense_peak": round(tf / tflops_big, 3)})
+
+    print("\n" + "=" * 72)
+    print(f"GPU {torch.cuda.get_device_name(device)} | SMs={sms} | tokens M={M} | tile={B}")
+    print(f"dense reference dW {args.out_features}x{args.in_features}: "
+          f"{ms_big:.3f} ms, {tflops_big:.1f} TFLOP/s")
+    print(f"{'tiles':>6} {'tiles/SM':>9} {'ms':>9} {'TFLOP/s':>9} {'% of dense':>11}")
+    for r in rows:
+        if r["active_tiles"] in (1, 2, 4, 8, 16, 32) or r["active_tiles"] % sms in (0, 1) \
+                or r["active_tiles"] == rows[-1]["active_tiles"]:
+            print(f"{r['active_tiles']:>6} {r['tiles_per_sm']:>9} {r['ms']:>9} "
+                  f"{r['tflops']:>9} {100 * r['frac_of_dense_peak']:>10.1f}%")
+
+    os.makedirs(args.out, exist_ok=True)
+    path = os.path.join(args.out, f"wave_M{M}_B{B}.json")
+    with open(path, "w") as f:
+        json.dump({"gpu": torch.cuda.get_device_name(device), "sms": sms, "tokens": M, "block": B,
+                   "dense_ref": {"shape": [args.out_features, args.in_features], "ms": ms_big,
+                                 "tflops": tflops_big}, "rows": rows}, f, indent=2)
+    print(f"\nsaved {path} (plot tflops vs active_tiles; look for steps at multiples of {sms})")
+
+
+# ----------------------------------------------------------------------------
+# env command
+# ----------------------------------------------------------------------------
+
+def _nvidia_smi(fields, query="--query-gpu"):
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        p = subprocess.run([exe, f"{query}={fields}", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=30)
+    except Exception:
+        return None
+    if p.returncode != 0:
+        return None
+    return [[x.strip() for x in line.split(",")] for line in p.stdout.splitlines() if line.strip()]
+
+
+def arch_supported(cc, arch_list):
+    """True if this torch build has code that runs on compute capability `cc`.
+    A cubin for sm_XY runs on sm_XZ when Z >= Y (same major), and PTX (compute_XY) JIT-compiles
+    for newer GPUs. PyTorch wheels ship sm_86 but not sm_89; sm_86 code runs on Ada (sm_89)."""
+    major, minor = cc
+    for a in arch_list:
+        kind, _, num = a.partition("_")
+        if not num.isdigit():
+            continue
+        n = int(num)
+        if kind == "sm" and n // 10 == major and n % 10 <= minor:
+            return True
+        if kind == "compute" and n <= major * 10 + minor:
+            return True
+    return False
+
+
+def cmd_env(args):
+    problems, warnings = [], []
+    v = versions()
+    report = {"versions": v, "platform": f"{platform.system()} {platform.release()}"}
+    print("=" * 72)
+    print(f"python {v['python']} on {report['platform']}")
+    print(f"torch {v['torch']} (CUDA {v['cuda']}, cuDNN {v['cudnn']}) | transformers {v['transformers']} "
+          f"| peft {v['peft']} | triton {v['triton']}")
+    if v["transformers"] is None:
+        problems.append("transformers is not installed: pip install -r requirements.txt")
+    if v["peft"] is None:
+        warnings.append("peft is not installed, so --mode lora will fail: pip install -r requirements.txt")
+    if v["triton"] is None:
+        warnings.append("triton is not installed. Phase 0 does not need it; the kernels (weeks 4+) will.")
+
+    if not torch.cuda.is_available():
+        problems.append("PyTorch cannot see a CUDA GPU. Install a CUDA build of torch that matches "
+                        "the driver (README, 'Setup').")
+    else:
+        # ask nvidia-smi before this process does any GPU work, so utilisation is other people's
+        smi = _nvidia_smi("utilization.gpu,temperature.gpu,power.draw,clocks.sm,clocks.max.sm,driver_version")
+        apps = _nvidia_smi("pid,process_name,used_memory", query="--query-compute-apps")
+        p = torch.cuda.get_device_properties(0)
+        cc = torch.cuda.get_device_capability(0)
+        free, total = torch.cuda.mem_get_info(0)
+        report["gpu"] = {"name": p.name, "sms": p.multi_processor_count, "cc": f"sm_{cc[0]}{cc[1]}",
+                         "total_gib": round(total / 2**30, 2), "free_gib": round(free / 2**30, 2),
+                         "bf16": torch.cuda.is_bf16_supported(), "count": torch.cuda.device_count()}
+        print(f"GPU 0: {p.name} | {p.multi_processor_count} SMs | sm_{cc[0]}{cc[1]} | "
+              f"{total / 2**30:.1f} GiB total, {free / 2**30:.1f} GiB free | "
+              f"bf16 {'yes' if torch.cuda.is_bf16_supported() else 'NO'}")
+        if torch.cuda.device_count() > 1:
+            print(f"   {torch.cuda.device_count()} GPUs visible. The scripts use GPU 0; "
+                  "pick another with CUDA_VISIBLE_DEVICES=<index>.")
+        if smi:
+            util, temp, power, clk, clk_max, drv = (smi[0] + [""] * 6)[:6]
+            report["gpu"].update({"driver": drv, "util_pct": util, "sm_clock_mhz": clk,
+                                  "sm_clock_max_mhz": clk_max})
+            print(f"   driver {drv} | utilisation {util}% | {temp} C | {power} W | "
+                  f"SM clock {clk}/{clk_max} MHz")
+            if util.isdigit() and int(util) > 10:
+                warnings.append(f"the GPU is already {util}% busy. Timings will be noisy; wait until "
+                                "it is idle (check nvidia-smi).")
+        others = [a for a in (apps or []) if a and a[0] != str(os.getpid())]
+        if others:
+            print("   other processes on the GPU:")
+            for a in others:   # basename only: full paths on a shared machine show other users' homes
+                name = re.split(r"[\\/]", a[1])[-1] if len(a) > 1 else "?"
+                print(f"      pid {a[0]:<8} {name[:40]:<40} {a[2] if len(a) > 2 else ''} MiB")
+        used_by_others = (total - free) / 2**30
+        if used_by_others > 2.0:
+            warnings.append(f"{used_by_others:.1f} GiB of GPU memory is already in use. Full FT may run "
+                            "out of memory, and shared use makes timings noisy.")
+
+        if not arch_supported(cc, torch.cuda.get_arch_list()):
+            problems.append(f"this torch build has no kernels for sm_{cc[0]}{cc[1]} "
+                            f"(it has {' '.join(torch.cuda.get_arch_list())}). Install a newer CUDA build.")
+        elif not torch.cuda.is_bf16_supported():
+            problems.append("this GPU has no bf16 support. Use --dtype fp32 (and say so in results).")
+        else:
+            try:
+                a = torch.randn(1024, 1024, device="cuda", dtype=torch.bfloat16)
+                (a @ a).float().sum().item()
+                torch.cuda.synchronize()
+            except Exception as e:
+                problems.append(f"a bf16 matmul failed on the GPU: {type(e).__name__}: {e}")
+
+    if args.model and not args.skip_model and v["transformers"] is not None:
+        try:
+            from transformers import AutoConfig
+            cfg = AutoConfig.from_pretrained(args.model)
+            report["model"] = {"id": args.model, "layers": cfg.num_hidden_layers,
+                               "hidden": cfg.hidden_size, "intermediate": cfg.intermediate_size,
+                               "vocab": cfg.vocab_size}
+            print(f"model {args.model}: reachable | {cfg.num_hidden_layers} layers, hidden "
+                  f"{cfg.hidden_size}, intermediate {cfg.intermediate_size}, vocab {cfg.vocab_size}")
+            if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
+                works, shape = probe_sdpa_for_config(cfg, 2, 1024, torch.bfloat16)
+                report["sdpa"] = {"works": works, **shape}
+                print(f"   attention: {shape['heads']} heads, {shape['kv_heads']} kv heads, head_dim "
+                      f"{shape['head_dim']}{' (GQA)' if shape['gqa'] else ''} | SDPA backends that run "
+                      f"it: {', '.join(works) or 'none'} | auto picks: {works[0] if works else 'none'}")
+                if works and works[0] == "math":
+                    warnings.append("only SDPA's math path (fp32, ~10x slower) runs this model's attention "
+                                    "here. Every mode gets the same extra cost, which pulls full / dx_only "
+                                    "toward 1. Use a Linux PyTorch build (has FlashAttention) if you can.")
+        except Exception as e:
+            first = (str(e).strip().splitlines() or [""])[0][:300]
+            problems.append(
+                f"cannot read the config of {args.model} ({type(e).__name__}: {first})\n"
+                "      Gated model (Llama)? Accept the license on its Hugging Face page, then log in with\n"
+                "      `hf auth login` (older huggingface_hub: `huggingface-cli login`). No network on the\n"
+                "      GPU machine? Download the model elsewhere and set HF_HOME. Or use Qwen/Qwen2.5-1.5B.")
+
+    for w in warnings:
+        print(f"WARNING: {w}")
+    for pr in problems:
+        print(f"PROBLEM: {pr}")
+    print("environment OK" if not problems else f"{len(problems)} problem(s) to fix before profiling")
+    report["warnings"], report["problems"] = warnings, problems
+    if args.json:
+        os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
+        with open(args.json, "w") as f:
+            json.dump(report, f, indent=2)
+    if problems:
+        sys.exit(EXIT_ENV_PROBLEM)
+
+
+# ----------------------------------------------------------------------------
+# report command
+# ----------------------------------------------------------------------------
+
+# Phase 0 go / no-go thresholds (plan, section 5)
+GO_CEILING = 1.25        # full / dx_only must be at least this
+NOGO_CEILING = 1.2       # below this the ceiling is too low: stop or pivot
+H1_MASKED_VS_FULL = 0.9  # masked-5% step time must be at least this fraction of full FT
+H1_DENSITY = 0.05
+H2_FRAC = 0.5            # wave: throughput at <= SM-count tiles must stay below this fraction
+
+
+def _load_results(d, pattern):
+    files = sorted(glob.glob(os.path.join(d, pattern)), key=os.path.getmtime)
+    out = []
+    for f in files:
+        try:
+            with open(f) as fh:
+                r = json.load(fh)
+        except Exception as e:
+            print(f"skipping {f}: {e}")
+            continue
+        r["_file"] = os.path.basename(f)
+        out.append(r)
+    return out
+
+
+def _label(r):
+    """Run label. Fills density / top_k from the file name for results from older script versions."""
+    m, f = r["mode"], r["_file"]
+    if m == "masked" and r.get("density") is None:
+        mm = re.search(r"_d([0-9.]+?)(?:_|\.json$)", f)
+        r["density"] = float(mm.group(1)) if mm else None
+    if m == "top_k" and r.get("top_k") is None:
+        mm = re.search(r"_k(\d+)", f)
+        r["top_k"] = int(mm.group(1)) if mm else None
+    base = {"masked": f"masked {r.get('density'):g}" if r.get("density") is not None else "masked",
+            "top_k": f"top_k {r.get('top_k')}", "lora": f"lora r={r.get('lora_r') or 16}"}.get(m, m)
+    return base + (f" [{r['tag']}]" if r.get("tag") else "")
+
+
+def _fmt(x, nd=2):
+    return "n/a" if x is None else f"{x:.{nd}f}"
+
+
+def cmd_report(args):
+    d = args.dir
+    steps = _load_results(d, "step_*.json")
+    waves = _load_results(d, "wave_*.json")
+    if not steps and not waves:
+        raise SystemExit(f"no step_*.json or wave_*.json files in {d}")
+    md = []
+    out = md.append
+
+    runs = {}
+    for r in steps:                       # oldest first, so a re-run replaces the old result
+        runs[_label(r)] = r
+    untagged = {k: r for k, r in runs.items() if not r.get("tag")}
+    full, dx = untagged.get("full"), untagged.get("dx_only")
+    lora = next((r for k, r in untagged.items() if r["mode"] == "lora"), None)
+    masked = sorted((r for r in untagged.values() if r["mode"] == "masked" and r.get("density") is not None),
+                    key=lambda r: r["density"])
+    topk = [r for r in untagged.values() if r["mode"] == "top_k"]
+    ref = full or (steps[-1] if steps else None)
+
+    out("# Phase 0 report")
+    out("")
+    if ref:
+        vv = ref.get("versions", {})
+        out(f"- GPU: **{ref['gpu'].get('name')}** ({ref['gpu'].get('sms')} SMs)")
+        out(f"- model: `{ref['model']}` | batch {ref['batch']} x seq {ref['seq_len']} "
+            f"({ref['batch'] * ref['seq_len']} tokens) | {ref['dtype']} | grad-ckpt "
+            f"{'on' if ref['grad_ckpt'] else 'off'}")
+        if vv:
+            out(f"- torch {vv.get('torch')} (CUDA {vv.get('cuda')}), transformers {vv.get('transformers')}, "
+                f"peft {vv.get('peft')}")
+        out(f"- attention: SDPA backend `{ref.get('sdpa_backend') or 'not recorded'}`")
+    out(f"- results folder: `{d}`")
+    out("")
+    backends = {r.get("sdpa_backend") for r in untagged.values()}
+    if len(backends) > 1:
+        out(f"> **WARNING: runs used different attention backends ({', '.join(map(str, backends))})**, "
+            "so their step times are not comparable.")
+        out("")
+    if "math" in backends:
+        out("> **WARNING: attention ran on SDPA's math path** (fp32, much slower). It adds the same cost to "
+            "every mode and pulls full / dx_only toward 1. See README, 'Attention backend'.")
+        out("")
+
+    def cfg(r):
+        return (r.get("model"), r["gpu"].get("name"), r.get("batch"), r.get("seq_len"),
+                r.get("dtype"), bool(r.get("grad_ckpt")))
+    cfgs = {}
+    for k, r in untagged.items():
+        cfgs.setdefault(cfg(r), []).append(k)
+    if len(cfgs) > 1:
+        out("> **WARNING: these runs do not share one setting**, so the ratios below are not valid.")
+        out("> Re-run every mode with the same model, batch, seq-len and grad-ckpt.")
+        for c, ks in cfgs.items():
+            out(f"> - model={c[0]} gpu={c[1]} batch={c[2]} seq={c[3]} {c[4]} ckpt={c[5]}: {', '.join(ks)}")
+        out("")
+
+    # --- step table
+    if runs:
+        order = {"full": 0, "dx_only": 1, "lora": 2, "top_k": 3, "masked": 4}
+        rows = sorted(runs.items(), key=lambda kv: (order.get(kv[1]["mode"], 9), kv[1].get("density") or 0,
+                                                     kv[1].get("top_k") or 0, kv[0]))
+        cats = ["matmul", "attention", "optimizer", "other", "memcpy/memset"]
+        out("## Step time")
+        out("")
+        out("| run | step ms | tokens/s | peak GiB | vs full | GPU busy | " + " | ".join(cats) + " |")
+        out("|---|---:|---:|---:|---:|---:|" + "---:|" * len(cats))
+        for k, r in rows:
+            vs = r["step_ms_median"] / full["step_ms_median"] if full else None
+            b = r.get("breakdown_ms_per_step", {})
+            busy = r.get("gpu_busy_frac_approx")
+            out(f"| {k} | {r['step_ms_median']:.1f} | {r['tokens_per_s']:,.0f} | {_fmt(r.get('peak_mem_gib'))} | "
+                f"{_fmt(vs)} | {'n/a' if busy is None else f'{100 * busy:.0f}%'} | "
+                + " | ".join(_fmt(b.get(c), 1) for c in cats) + " |")
+        out("")
+        out("Breakdown columns are GPU kernel ms per step (profiled). 'GPU busy' is approximate.")
+        out("")
+        noisy = [(k, r["step_spread"]) for k, r in rows if (r.get("step_spread") or 0) > 1.5]
+        if noisy:
+            out("> **WARNING: noisy timings.** The slowest timed step was much slower than the median in: "
+                + ", ".join(f"{k} ({s:.1f}x)" for k, s in noisy)
+                + ". Usual causes: another process on the GPU, thermal throttling, or memory spilling "
+                  "into system RAM. Re-run those modes on an idle GPU.")
+            out("")
+
+    # --- ratios
+    ratios = {}
+    if full and dx:
+        ratios["full / dx_only"] = full["step_ms_median"] / dx["step_ms_median"]
+        ratios["dW + optimizer share of full step"] = 1 - dx["step_ms_median"] / full["step_ms_median"]
+    if lora and dx:
+        ratios["lora / dx_only"] = lora["step_ms_median"] / dx["step_ms_median"]
+    if full and lora:
+        ratios["full / lora"] = full["step_ms_median"] / lora["step_ms_median"]
+    for r in topk:
+        if full:
+            ratios[f"top_k {r['top_k']} / full"] = r["step_ms_median"] / full["step_ms_median"]
+    for r in masked:
+        if full:
+            ratios[f"masked {r['density']:g} / full"] = r["step_ms_median"] / full["step_ms_median"]
+    if ratios:
+        out("## Ratios")
+        out("")
+        out("| ratio | value |")
+        out("|---|---:|")
+        for k, val in ratios.items():
+            out(f"| {k} | {val:.3f} |")
+        out("")
+
+    # --- wave
+    wave = None
+    if waves:
+        want = ref["batch"] * ref["seq_len"] if ref else None
+        match = [w for w in waves if w["tokens"] == want]
+        wave = (match or sorted(waves, key=lambda w: w["tokens"]))[-1]
+        sms = wave["sms"]
+        out(f"## Wave sweep (M = {wave['tokens']} tokens, tile {wave['block']}, {sms} SMs)")
+        out("")
+        if want is not None and wave["tokens"] != want:
+            out(f"> WARNING: no wave run with M = batch x seq_len = {want}; using M = {wave['tokens']}. "
+                f"Run `profile_step.py wave --tokens {want}`.")
+            out("")
+        dr = wave["dense_ref"]
+        out(f"Dense reference dW {dr['shape'][0]}x{dr['shape'][1]}: {dr['ms']:.3f} ms, "
+            f"{dr['tflops']:.1f} TFLOP/s.")
+        out("")
+        pick = sorted({1, 2, 4, 8, 16, 32, sms // 2, sms, sms + 1, 2 * sms, 3 * sms})
+        out("| active tiles | tiles / SM | ms | TFLOP/s | % of dense |")
+        out("|---:|---:|---:|---:|---:|")
+        for row in wave["rows"]:
+            if row["active_tiles"] in pick:
+                out(f"| {row['active_tiles']} | {row['tiles_per_sm']} | {row['ms']} | {row['tflops']} | "
+                    f"{100 * row['frac_of_dense_peak']:.1f}% |")
+        out("")
+
+    # --- tile census
+    if masked and masked[0].get("tile_census"):
+        sms_c = masked[0]["gpu"].get("sms")
+        block = masked[0].get("block") or "?"
+        out(f"## Tile census ({block}x{block} tiles, {sms_c} SMs)")
+        out("")
+        out("Active tiles per weight matrix at each density, and that count as a fraction of the SM count.")
+        out("")
+        out("| weight | shape | tiles | " + " | ".join(f"active @ {r['density']:g}" for r in masked) + " |")
+        out("|---|---|---:|" + "---:|" * len(masked))
+        names = [c["weight"] for c in masked[0]["tile_census"]]
+        for nm in names:
+            cells = []
+            base = None
+            for r in masked:
+                c = next((c for c in r.get("tile_census", []) if c["weight"] == nm), None)
+                base = base or c
+                cells.append("n/a" if c is None else f"{c['active_per_weight']} ({c['active_vs_sms']}x SMs)")
+            shape = f"{base['shape'][0]}x{base['shape'][1]}"
+            out(f"| {nm} | {shape} | {base['tiles_per_weight']} | " + " | ".join(cells) + " |")
+        out("")
+
+    # --- go / no-go
+    checks = []
+    if full and dx:
+        x = ratios["full / dx_only"]
+        st = "PASS" if x >= GO_CEILING else ("NO-GO" if x < NOGO_CEILING else "BORDERLINE")
+        checks.append(("1. ceiling: full / dx_only >= 1.25", f"{x:.3f}", st))
+    else:
+        checks.append(("1. ceiling: full / dx_only >= 1.25", "missing full or dx_only run", "MISSING"))
+    m5 = next((r for r in masked if abs(r["density"] - H1_DENSITY) < 1e-9), None)
+    if full and m5:
+        x = m5["step_ms_median"] / full["step_ms_median"]
+        checks.append(("2. H1: masked-5% step >= 0.9 x full step", f"{x:.3f}",
+                       "PASS" if x >= H1_MASKED_VS_FULL else "FAIL"))
+    else:
+        checks.append(("2. H1: masked-5% step >= 0.9 x full step", "missing full or masked 0.05 run", "MISSING"))
+    info_rows = []
+    if wave:
+        sms = wave["sms"]
+        under = [r for r in wave["rows"] if r["active_tiles"] <= sms]
+        if under:
+            # Mean over 1..SMs tiles. The single point at exactly SMs tiles is one full wave
+            # (one tile per SM) and cuBLAS can run it near dense speed, so a max would be
+            # dominated by that one point; it is shown next to the mean instead.
+            mean = statistics.mean(r["frac_of_dense_peak"] for r in under)
+            best = max(under, key=lambda r: r["frac_of_dense_peak"])
+            at_sms = next((r for r in under if r["active_tiles"] == sms), None)
+            val = (f"mean {100 * mean:.1f}% over 1-{sms} tiles (max {100 * best['frac_of_dense_peak']:.1f}% "
+                   f"at {best['active_tiles']}" + (f"; {100 * at_sms['frac_of_dense_peak']:.1f}% at exactly "
+                                                   f"{sms} = one full wave" if at_sms else "") + ")")
+            checks.append((f"3. H2: throughput at <= {sms} tiles < 50% of dense", val,
+                           "PASS" if mean < H2_FRAC else "FAIL"))
+        # What the masked runs' real per-weight tile counts would get if each weight's active
+        # tiles were one launch (cuBLAS, from the wave times). Closest to H2's "at 1-10% density".
+        by_n = {r["active_tiles"]: r for r in wave["rows"]}
+        flop_tile = 2 * wave["tokens"] * wave["block"] ** 2
+        for r in masked:
+            if r.get("block") not in (None, wave["block"]) or not r.get("tile_census"):
+                continue
+            num = den = 0.0
+            for c in r["tile_census"]:
+                row = by_n.get(c["active_per_weight"])
+                if row is None:
+                    num = None
+                    break
+                num += c["n_weights"] * c["active_per_weight"] * flop_tile
+                den += c["n_weights"] * row["ms"] * 1e-3
+            if num:
+                frac = num / den / 1e12 / wave["dense_ref"]["tflops"]
+                info_rows.append((f"info: one launch per weight at density {r['density']:g} "
+                                  f"({min(c['active_per_weight'] for c in r['tile_census'])}-"
+                                  f"{max(c['active_per_weight'] for c in r['tile_census'])} tiles each)",
+                                  f"{100 * frac:.1f}% of dense", "-"))
+    else:
+        checks.append(("3. H2: throughput at <= SM-count tiles < 50% of dense", "missing wave run",
+                       "MISSING"))
+
+    statuses = [c[2] for c in checks]
+    if "NO-GO" in statuses:
+        verdict = "NO-GO: the ceiling is too low (full / dx_only < 1.2). Plan: stop, or pivot to " \
+                  "stacking with forward sparsity."
+    elif "MISSING" in statuses:
+        verdict = "INCOMPLETE: some runs are missing."
+    elif all(s == "PASS" for s in statuses):
+        verdict = "GO: all three Phase 0 conditions hold."
+    else:
+        verdict = "HOLD: not every go condition holds. Look at the failing checks before moving on."
+    if len(cfgs) > 1:
+        verdict += " (Settings differ between runs, so this verdict is not valid yet.)"
+
+    out("## Go / no-go (plan, section 5)")
+    out("")
+    out("| check | value | result |")
+    out("|---|---|---|")
+    for c in checks:
+        out(f"| {c[0]} | {c[1]} | **{c[2]}** |")
+    for c in info_rows:
+        out(f"| {c[0]} | {c[1]} | {c[2]} |")
+    out("")
+    out(f"**Verdict: {verdict}**")
+    out("")
+    out("The wave sweep uses cuBLAS on contiguous slices, so it is an optimistic stand-in for the naive "
+        "one-block-per-tile kernel in H2.")
+    out("")
+
+    text = "\n".join(md)
+    print(text)
+    with open(os.path.join(d, "summary.md"), "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    with open(os.path.join(d, "summary.json"), "w") as f:
+        json.dump({"ratios": ratios, "checks": [{"check": c[0], "value": c[1], "result": c[2]} for c in checks],
+                   "verdict": verdict, "settings_consistent": len(cfgs) <= 1,
+                   "runs": {k: {"file": r["_file"], "step_ms": r["step_ms_median"]} for k, r in runs.items()}},
+                  f, indent=2)
+    print(f"\nsaved {os.path.join(d, 'summary.md')} and summary.json")
+
+
+# ----------------------------------------------------------------------------
+# cli
+# ----------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("step", help="profile one fine-tuning setup")
+    s.add_argument("--model", default="meta-llama/Llama-3.2-1B")
+    s.add_argument("--tiny", action="store_true", help="random tiny Llama, no download (smoke test)")
+    s.add_argument("--mode", default="full", choices=["full", "dx_only", "lora", "top_k", "masked"])
+    s.add_argument("--batch", type=int, default=2)
+    s.add_argument("--seq-len", type=int, default=1024)
+    s.add_argument("--dtype", default="bf16", choices=["bf16", "fp32"])
+    s.add_argument("--attn", default="sdpa", help="attn_implementation for from_pretrained")
+    s.add_argument("--sdpa", default="auto", choices=["auto"] + SDPA_ORDER,
+                   help="SDPA backend. auto = first that works: flash > cudnn > efficient > math. "
+                        "Force the same one on every GPU you compare if you want identical kernels.")
+    s.add_argument("--grad-ckpt", action="store_true")
+    s.add_argument("--lora-r", type=int, default=16)
+    s.add_argument("--top-k", type=int, default=4)
+    s.add_argument("--density", type=float, default=0.05)
+    s.add_argument("--block", type=int, default=128)
+    s.add_argument("--warmup", type=int, default=3)
+    s.add_argument("--steps", type=int, default=10)
+    s.add_argument("--prof-steps", type=int, default=3)
+    s.add_argument("--sms", type=int, default=70, help="SM count to assume on CPU runs")
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--trace", action="store_true", help="also export a Chrome trace")
+    s.add_argument("--nvtx", action="store_true", help="add NVTX ranges for Nsight Systems")
+    s.add_argument("--tag", default="")
+    s.add_argument("--out", default="results")
+    s.set_defaults(func=cmd_step)
+
+    w = sub.add_parser("wave", help="throughput vs number of active dW tiles")
+    w.add_argument("--tokens", type=int, default=2048,
+                   help="M = batch * seq_len (default 2048 = the step defaults, 2 x 1024)")
+    w.add_argument("--block", type=int, default=128)
+    w.add_argument("--max-tiles", type=int, default=0, help="default: 3 x SM count")
+    w.add_argument("--stride", type=int, default=1)
+    w.add_argument("--in-features", type=int, default=2048)
+    w.add_argument("--out-features", type=int, default=8192)
+    w.add_argument("--reps", type=int, default=20)
+    w.add_argument("--out", default="results")
+    w.set_defaults(func=cmd_wave)
+
+    e = sub.add_parser("env", help="check the GPU, software versions and model access")
+    e.add_argument("--model", default="meta-llama/Llama-3.2-1B")
+    e.add_argument("--skip-model", action="store_true", help="do not check access to the model")
+    e.add_argument("--json", default="", help="also write the findings to this JSON file")
+    e.set_defaults(func=cmd_env)
+
+    r = sub.add_parser("report", help="go / no-go summary of a results folder")
+    r.add_argument("--dir", default="results")
+    r.set_defaults(func=cmd_report)
+
+    args = ap.parse_args()
+    try:
+        args.func(args)
+    except Exception as ex:
+        msg = str(ex)
+        if isinstance(ex, torch.cuda.OutOfMemoryError) or (
+                isinstance(ex, RuntimeError) and ("out of memory" in msg.lower()
+                                                 or "CUBLAS_STATUS_ALLOC_FAILED" in msg)):
+            print("\nOut of GPU memory. Try --batch 1, a shorter --seq-len, or --grad-ckpt.\n"
+                  "Use the SAME batch / seq-len / grad-ckpt settings for every mode you compare.",
+                  file=sys.stderr)
+            sys.exit(EXIT_OOM)
+        raise
+
+
+if __name__ == "__main__":
+    main()

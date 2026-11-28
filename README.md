@@ -1,0 +1,176 @@
+# load-balanced-sparse-backward-finetune
+
+Phase 0 profiling for selective (sparse) fine-tuning on a single GPU. The tools measure where the
+time in a fine-tuning step goes, and how weight-gradient matmul throughput depends on the number of
+active tiles compared with the GPU's SM count.
+
+| File | What it does |
+|---|---|
+| `run_phase0.py` | Runs the whole Phase 0 sweep in one command and writes the go / no-go report |
+| `profile_step.py` | The profiler. Sub-commands: `env`, `step`, `wave`, `report` |
+| `requirements.txt` | Pinned Python packages (install PyTorch separately, see below) |
+
+---
+
+## 1. Setup (RTX 4080 Super, or any NVIDIA GPU)
+
+The 4080 Super is Ada (sm_89, 80 SMs, 16 GB). Any CUDA 12.x build of PyTorch supports it. You
+don't need the Blackwell (CUDA 12.8+) build that the 5070 Ti needs, but using the **same torch
+version on both GPUs** keeps the numbers comparable.
+
+**Linux**
+```bash
+git clone https://github.com/Dipto22299520/load-balanced-sparse-backward-finetune.git
+cd load-balanced-sparse-backward-finetune
+python3 -m venv .venv && source .venv/bin/activate
+pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements.txt
+```
+
+**Windows (PowerShell)**
+```powershell
+git clone https://github.com/Dipto22299520/load-balanced-sparse-backward-finetune.git
+cd load-balanced-sparse-backward-finetune
+python -m venv .venv; .venv\Scripts\Activate.ps1
+pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements.txt
+```
+
+If `nvidia-smi` shows a driver older than 570, the cu128 wheel may not see the GPU. In that case,
+install an older CUDA variant of the same torch version from pytorch.org (for example cu126).
+
+**Model access.** `meta-llama/Llama-3.2-1B` is gated. Accept the license on its Hugging Face page
+with your account, create a read token, then run:
+```bash
+hf auth login          # older huggingface_hub: huggingface-cli login
+```
+If access is a problem, use `Qwen/Qwen2.5-1.5B`, which is not gated. If your home quota is small,
+point the model cache elsewhere first, e.g. `export HF_HOME=/scratch/$USER/hf`.
+
+## 2. Check the machine (1 minute)
+
+```bash
+python profile_step.py env --model meta-llama/Llama-3.2-1B
+```
+This prints the GPU, SM count, driver, versions, other processes on the GPU, whether the model is
+reachable, and which attention backend will be used. Fix anything marked `PROBLEM` before going on.
+
+Then run a smoke test with a tiny random model, no download, a few minutes:
+```bash
+python run_phase0.py --tiny
+```
+
+## 3. Run Phase 0
+
+```bash
+python run_phase0.py --model meta-llama/Llama-3.2-1B
+```
+This runs full FT, dx_only, LoRA r=16, top-4 layers, masked at 1 / 5 / 10%, and the wave sweep, then
+writes the report. Each run is a separate process, so GPU memory starts clean every time.
+
+Output goes to `results/<gpu>/<model>/`, e.g. `results/rtx-4080-super/llama-3.2-1b/`:
+
+| File | Contents |
+|---|---|
+| `summary.md` | Step-time table, ratios, wave table, tile census, **go / no-go verdict** |
+| `step_*.json`, `wave_*.json` | Raw results, one file per run |
+| `run_config.json` | The batch / seq-len / grad-ckpt setting that every run used |
+| `env.json`, `run.log` | Machine info and the full console output |
+
+Useful options:
+
+| Option | Meaning |
+|---|---|
+| `--nsys` | Also record an Nsight Systems timeline of full FT (`full_ft.nsys-rep`). Needs `nsys` on PATH. |
+| `--grad-ckpt` | Start with gradient checkpointing on |
+| `--oom-fallback batch1\|ckpt\|none` | What to try if full FT runs out of memory (see section 5) |
+| `--sdpa auto\|flash\|cudnn\|efficient\|math` | Attention backend (see section 4) |
+| `--densities 0.01 0.05 0.10`, `--top-k 4`, `--block 128` | Sweep settings |
+| `--skip lora wave ...` | Leave runs out |
+
+To rebuild the report from existing results: `python profile_step.py report --dir results/<gpu>/<model>`.
+
+On a shared machine, run inside `tmux` or with `nohup`, so a dropped SSH session doesn't kill the
+sweep.
+
+### Reading the verdict
+
+These are the checks from plan section 5. The SM count is read from the GPU, so it is 80 on the 4080 Super.
+
+| Check | Go if |
+|---|---|
+| 1. Ceiling | `full / dx_only >= 1.25`. Below 1.2 is **NO-GO**. |
+| 2. H1, the waste is real | masked-5% step time `>= 0.9 x` full-FT step time |
+| 3. H2, the imbalance is real | mean wave throughput over 1 to SM-count tiles `< 50%` of the dense matmul |
+
+For check 3 the report also shows the maximum and the value at exactly SM-count tiles. At that
+point every SM gets exactly one tile, and cuBLAS can run it near dense speed (85% of dense on the
+5070 Ti at M = 2048 tokens), so
+a maximum would be decided by that single point. The `info:` rows estimate the throughput at the
+real per-weight tile counts of each masked run.
+
+## 4. Attention backend
+
+PyTorch's attention (SDPA) silently falls back to a slow fp32 "math" path when no fused kernel fits
+the model. That happens for GQA models (Llama-3.2, Qwen2.5) on PyTorch builds without FlashAttention,
+such as the **Windows wheels**. On the 5070 Ti the math path was about 14 times slower per attention
+layer than cuDNN. That adds the same cost to every mode and pulls `full / dx_only` toward 1, which
+could produce a false NO-GO.
+
+So the script tests the backends on the real model, uses the first one that works
+(flash > cudnn > efficient > math), records it in every result file, and the report warns about
+`math` or mixed backends. Linux builds normally get `flash`, and Windows builds get `cudnn`. If you
+want identical kernels on two machines, force one with `--sdpa cudnn` on both.
+
+## 5. Out of memory
+
+Use the same batch, seq-len and grad-ckpt for every run, or the ratios are meaningless.
+`run_phase0.py` handles this. It runs full FT first, because it needs the most memory. If that runs
+out of memory, it retries with a smaller setting and then uses that setting for everything.
+
+**Windows (and WSL): spills count as out of memory.** When VRAM runs out, the Windows NVIDIA driver
+can quietly move GPU memory into system RAM instead of raising an error ("CUDA Sysmem Fallback
+Policy"). The run keeps going but gets several times slower. On the 5070 Ti, Qwen2.5-1.5B full FT at
+batch 2 peaked at 18.4 GiB on a 16 GB card, with steps between 2.5 s and 64 s. So the profiler
+compares PyTorch's peak reserved memory with the VRAM that was free at the start. If the peak is
+higher, the run exits with the out-of-memory code and the runner falls back. To get real
+out-of-memory errors instead, open NVIDIA Control Panel, go to *Manage 3D settings*, find *CUDA -
+Sysmem Fallback Policy*, and set it to *Prefer No Sysmem Fallback*.
+
+The default fallback order is batch 1, then grad-ckpt. Checkpointing adds a forward recompute to
+every mode, which pulls `full / dx_only` toward 1, so batch 1 keeps the go / no-go ratio closer to
+the true one. Use `--oom-fallback ckpt` to try checkpointing first, which is the order the plan lists.
+
+## 6. Running pieces by hand
+
+```bash
+M=meta-llama/Llama-3.2-1B
+python profile_step.py step --model $M --mode full
+python profile_step.py step --model $M --mode dx_only
+python profile_step.py step --model $M --mode lora
+python profile_step.py step --model $M --mode top_k --top-k 4
+for d in 0.01 0.05 0.10; do python profile_step.py step --model $M --mode masked --density $d; done
+python profile_step.py wave --tokens 2048          # M = batch x seq_len
+python profile_step.py report --dir results
+nsys profile -o full_ft --trace cuda,nvtx python profile_step.py step --model $M --mode full --steps 5 --nvtx
+```
+Hand runs write to `results/` unless you pass `--out`. If you add `--grad-ckpt` or `--batch 1` to
+one run, add it to all of them.
+
+## 7. Measurement notes
+
+These are things the profiler does deliberately. Check them if numbers look odd.
+
+- **Profiler annotations are not counted as GPU time.** `ProfilerStep#` and `Optimizer.step#...`
+  ranges appear as CUDA events that span their kernels, so counting them would double the time.
+- **Gradient checkpointing doesn't force a full-depth backward.** transformers v5 calls
+  `enable_input_require_grads()` when checkpointing is turned on, which makes dX flow through every
+  frozen layer. The script removes that hook for every mode except `dx_only`, so `top_k` really
+  backpropagates only through its top K layers.
+- **The profiler schedule uses `repeat=1`.** Without it the profiler starts a new empty cycle after
+  the recorded steps and the kernel breakdown comes back empty.
+- **"GPU busy" is approximate.** It compares profiled kernel time with un-profiled wall time.
+- **The wave sweep is optimistic.** It uses cuBLAS on contiguous slices, so it is a stand-in for
+  the naive one-block-per-tile kernel, not that kernel itself.
+- **Masked mode trains only the decoder `nn.Linear` weights.** Embeddings, norms and the LM head
+  stay frozen, and the dense dW is computed and then masked, like most current sparse-FT code.

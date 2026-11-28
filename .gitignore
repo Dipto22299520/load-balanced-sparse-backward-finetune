@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# Large profiler output (results/*.json, summary.md and run.log are small and NOT ignored)
+results/**/trace_*.json
+*.nsys-rep
+*.qdrep
+*.sqlite
+*.ncu-rep
+results/.env_latest.json
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
