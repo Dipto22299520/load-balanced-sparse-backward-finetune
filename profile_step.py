@@ -273,7 +273,11 @@ def setup_mode(model, args, sms):
                          target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
                                          "gate_proj", "up_proj", "down_proj"],
                          task_type="CAUSAL_LM")
-        model = get_peft_model(model, cfg)
+        # peft's default (autocast_adapter_dtype=True) makes the adapters fp32. Without autocast,
+        # that runs every LoRA matmul on fp32 SIMT kernels (no tensor cores) and adds bf16<->fp32
+        # copies, while every other mode is pure bf16. Keep the adapters in the model dtype.
+        model = get_peft_model(model, cfg, autocast_adapter_dtype=False)
+        info["lora_adapter_dtype"] = str(next(p.dtype for p in model.parameters() if p.requires_grad))
 
     elif args.mode == "top_k":
         layers = decoder_layers(model)
