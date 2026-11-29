@@ -36,7 +36,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import run_phase0 as rp  # noqa: E402  (slug, Runner)
 
-STEP_MODES = ["full", "dx_only", "lora", "top_k_k4", "masked_d0.01", "masked_d0.05", "masked_d0.1"]
+STEP_MODES = ["full", "dense_linears", "dx_only", "lora", "top_k_k4", "masked_d0.01", "masked_d0.05",
+              "masked_d0.1"]
 
 
 def keep_awake():
@@ -94,7 +95,10 @@ def load_run(d):
                    "masked 0.1 / full": ratio(ms.get("masked_d0.1"), full),
                    "full / lora": ratio(full, ms.get("lora")),
                    "lora / dx_only": ratio(ms.get("lora"), dx),
-                   "top_k 4 / full": ratio(ms.get("top_k_k4"), full)}
+                   "top_k 4 / full": ratio(ms.get("top_k_k4"), full),
+                   "dense_linears / full": ratio(ms.get("dense_linears"), full),
+                   "masked 0.05 / dense_linears": ratio(ms.get("masked_d0.05"), ms.get("dense_linears")),
+                   "masked 0.05 / dx_only": ratio(ms.get("masked_d0.05"), dx)}
     waves = glob.glob(os.path.join(d, "wave_*.json"))
     if waves:
         with open(waves[0]) as fh:
@@ -108,6 +112,9 @@ def load_run(d):
             s = json.load(fh)
         r["verdict"] = s.get("verdict", "").split(":")[0]
         r["checks"] = {c["check"].split(":")[0]: c["result"] for c in s.get("checks", [])}
+        # 1b / 2b rows: counted too, but they don't change the verdict
+        r["checks"].update({c["check"].split(":")[0]: c["result"] for c in s.get("info", [])
+                            if c.get("result") in ("pass", "fail")})
     cf = os.path.join(d, "run_config.json")
     if os.path.exists(cf):
         with open(cf) as fh:
@@ -133,6 +140,9 @@ def main():
     ap.add_argument("--wave-reps", type=int, default=50)
     ap.add_argument("--variants", nargs="+", default=["ckpt", "block64", "math"],
                     choices=["ckpt", "block64", "math", "none"])
+    ap.add_argument("--skip", nargs="+", default=[],
+                    choices=["dense_linears", "dx_only", "lora", "top_k", "masked", "wave"],
+                    help="runs to leave out of every sweep (passed to run_phase0.py)")
     ap.add_argument("--skip-selftest", action="store_true")
     ap.add_argument("--out", default=os.path.join("results", "overnight"))
     args = ap.parse_args()
@@ -148,7 +158,8 @@ def main():
     awake = keep_awake()
     run.note(f"overnight validation on {gname} -> {root}")
     run.write(f"models {args.models} | repeats {args.repeats} | budget {args.hours} h | steps {args.steps} | "
-              f"wave reps {args.wave_reps} | variants {args.variants} | keep-awake {'on' if awake else 'n/a'}\n")
+              f"wave reps {args.wave_reps} | variants {args.variants} | skip {args.skip or 'nothing'} | "
+              f"keep-awake {'on' if awake else 'n/a'}\n")
     py = sys.executable
     log = {"started": datetime.now().isoformat(timespec="seconds"), "gpu": gname, "runs": [], "selftest": None}
 
@@ -165,7 +176,8 @@ def main():
 
     def sweep(model, out, extra, variant=None):
         cmd = [py, os.path.join(HERE, "run_phase0.py"), "--out", out, "--steps", str(args.steps),
-               "--wave-reps", str(args.wave_reps)] + (["--tiny"] if model == "tiny" else ["--model", model]) + extra
+               "--wave-reps", str(args.wave_reps)] + (["--tiny"] if model == "tiny" else ["--model", model]) + \
+              (["--skip", *args.skip] if args.skip else []) + extra
         t0 = time.time()
         rc = run(cmd)
         d = os.path.join(out, rp.slug(gname), model_slug(model))
@@ -305,20 +317,22 @@ def summarize(root, args, log, setting, gname, t_start, stopped_early):
         main = summary["models"].get(m0, {}).get("metrics", {})
         out(f"## Variants ({m0}, compared with the mean of the main repeats)")
         out("")
-        out("| variant | exit | full / dx_only | masked 0.05 / full | full / lora | wave mean | verdict |")
-        out("|---|---|---:|---:|---:|---:|---|")
+        out("| variant | exit | full / dx_only | masked 0.05 / full | masked 0.05 / dense_linears | full / lora "
+            "| wave mean | verdict |")
+        out("|---|---|---:|---:|---:|---:|---:|---|")
         mm = lambda k: main.get(k, {}) or {}   # noqa: E731
         out(f"| main (mean) | | {mm('full / dx_only').get('mean', 0):.3f} | {mm('masked 0.05 / full').get('mean', 0):.3f} | "
+            f"{mm('masked 0.05 / dense_linears').get('mean', 0):.3f} | "
             f"{mm('full / lora').get('mean', 0):.3f} | {100 * mm('wave mean over 1..SMs tiles').get('mean', 0):.1f}% | |")
         for r in vruns:
             x = load_run(r["out"])
             if not x:
-                out(f"| {r['variant']} | {r['exit']} | n/a | n/a | n/a | n/a | n/a |")
+                out(f"| {r['variant']} | {r['exit']} | n/a | n/a | n/a | n/a | n/a | n/a |")
                 continue
             g = lambda k: f"{x['ratios'][k]:.3f}" if x["ratios"].get(k) else "n/a"   # noqa: E731
             wm = f"{100 * x['wave_mean']:.1f}%" if x["wave_mean"] is not None else "n/a"
             out(f"| {r['variant']} | {r['exit']} | {g('full / dx_only')} | {g('masked 0.05 / full')} | "
-                f"{g('full / lora')} | {wm} | {x['verdict']} |")
+                f"{g('masked 0.05 / dense_linears')} | {g('full / lora')} | {wm} | {x['verdict']} |")
             summary["variants"][r["variant"]] = {"exit": r["exit"], "ratios": x["ratios"], "wave_mean": x["wave_mean"],
                                                  "verdict": x["verdict"]}
         out("")

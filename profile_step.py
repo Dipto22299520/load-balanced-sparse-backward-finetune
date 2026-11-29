@@ -22,6 +22,10 @@ Modes for `step`:
   masked   today's usual sparse FT: every linear weight gets a dense dW,
            then a random block mask zeroes most of it (expect ~no speedup).
            Also prints a tile census (active tiles per weight vs SM count).
+  dense_linears
+           dense FT of exactly the weights masked mode trains (every decoder
+           nn.Linear weight; embeddings, LM head, norms and biases frozen).
+           The matched baseline for masked: same tensors, no mask.
 
 Examples:
   python profile_step.py step --model meta-llama/Llama-3.2-1B --mode full
@@ -81,10 +85,47 @@ def gpu_info(device, fallback_sms):
             "total_mem_gib": round(p.total_memory / 2**30, 2)}
 
 
+def cublas_version():
+    """Version of the cuBLAS library loaded in this process, e.g. '12.9.1' (None if unreadable).
+    torch.version.cuda is only the toolkit torch was built with; a separately installed cuBLAS
+    (as on the GB10, where 12.8 -> 12.9 changed bf16 matmul speed about 6x) does not show there."""
+    if not torch.cuda.is_available():
+        return None
+    try:
+        import ctypes
+        if os.name == "nt":
+            names = ["cublas64_12.dll", "cublas64_13.dll", "cublas64_11.dll"]
+        else:
+            names = []
+            try:       # the exact file this process mapped, so a system copy can't be picked up instead
+                with open("/proc/self/maps") as f:
+                    names = sorted({ln.split()[-1] for ln in f if "/libcublas.so" in ln})
+            except OSError:
+                pass
+            names = names or ["libcublas.so.12", "libcublas.so.13"]
+        for n in names:
+            try:
+                lib = ctypes.CDLL(n)
+            except OSError:
+                continue
+            parts = []
+            for prop in range(3):          # MAJOR_VERSION, MINOR_VERSION, PATCH_LEVEL
+                val = ctypes.c_int()
+                if lib.cublasGetProperty(prop, ctypes.byref(val)) != 0:
+                    break
+                parts.append(str(val.value))
+            if len(parts) == 3:
+                return ".".join(parts)
+    except Exception:
+        pass
+    return None
+
+
 def versions():
     v = {"python": platform.python_version(), "torch": torch.__version__,
          "cuda": torch.version.cuda,
-         "cudnn": torch.backends.cudnn.version() if torch.backends.cudnn.is_available() else None}
+         "cudnn": torch.backends.cudnn.version() if torch.backends.cudnn.is_available() else None,
+         "cublas": cublas_version()}
     for mod in ("transformers", "peft", "triton"):
         try:
             v[mod] = __import__(mod).__version__
@@ -207,6 +248,21 @@ def probe_sdpa_for_config(cfg, batch, seq_len, dtype):
     return works, {"heads": H, "kv_heads": KV, "head_dim": D, "gqa": KV < H}
 
 
+def maskable_linears(model, B):
+    """The weights masked mode trains: every decoder nn.Linear whose shape divides into B x B tiles.
+    Returns ([(name, module)], [skipped descriptions]). dense_linears trains the same list."""
+    weights, skipped = [], []
+    for name, mod in decoder_layers(model).named_modules():
+        if not isinstance(mod, nn.Linear):
+            continue
+        out_f, in_f = mod.weight.shape
+        if out_f % B or in_f % B:
+            skipped.append(f"{name} {tuple(mod.weight.shape)}")
+        else:
+            weights.append((name, mod))
+    return weights, skipped
+
+
 def attach_block_masks(model, args, sms):
     """Random block mask on every decoder nn.Linear weight.
     The full dense dW is still computed by autograd; the hook only zeroes it.
@@ -214,16 +270,11 @@ def attach_block_masks(model, args, sms):
     B = args.block
     gen = torch.Generator().manual_seed(args.seed)
     census = defaultdict(lambda: {"shape": None, "tiles": 0, "active": 0, "count": 0})
-    skipped = []
+    weights, skipped = maskable_linears(model, B)
 
-    for name, mod in decoder_layers(model).named_modules():
-        if not isinstance(mod, nn.Linear):
-            continue
+    for name, mod in weights:
         W = mod.weight
         out_f, in_f = W.shape
-        if out_f % B or in_f % B:
-            skipped.append(f"{name} {tuple(W.shape)}")
-            continue
         to, ti = out_f // B, in_f // B
         n = to * ti
         k = max(1, round(args.density * n))
@@ -289,6 +340,15 @@ def setup_mode(model, args, sms):
     elif args.mode == "masked":
         info = attach_block_masks(model, args, sms)
 
+    elif args.mode == "dense_linears":
+        # Same trainable tensors as masked (and the same weight decay, see make_optimizer), no mask.
+        # Full FT also trains the embeddings, LM head, norms and biases; masked mode freezes them, and
+        # PyTorch skips their dW and optimizer work for free. This baseline takes that out of H1.
+        weights, skipped = maskable_linears(model, args.block)
+        for _, mod in weights:
+            mod.weight.requires_grad_(True)
+        info = {"skipped_not_divisible": skipped}
+
     else:
         raise SystemExit(f"unknown mode {args.mode}")
 
@@ -319,7 +379,8 @@ def make_optimizer(model, args, device):
     params = [p for p in model.parameters() if p.requires_grad]
     if not params:
         return None
-    wd = 0.0 if args.mode == "masked" else 0.01  # decay would move masked-out weights
+    # masked: decay would move masked-out weights. dense_linears matches masked exactly.
+    wd = 0.0 if args.mode in ("masked", "dense_linears") else 0.01
     kw = {"lr": 1e-5, "weight_decay": wd}
     if device.type == "cuda":
         kw["fused"] = True
@@ -501,7 +562,7 @@ def cmd_step(args):
         "batch": args.batch, "seq_len": args.seq_len, "dtype": args.dtype,
         "grad_ckpt": args.grad_ckpt, "attn": args.attn, "sdpa_backend": sdpa,
         "density": args.density if args.mode == "masked" else None,
-        "block": args.block if args.mode == "masked" else None,
+        "block": args.block if args.mode in ("masked", "dense_linears") else None,
         "top_k": args.top_k if args.mode == "top_k" else None,
         "lora_r": args.lora_r if args.mode == "lora" else None,
         "tag": args.tag, "warmup": args.warmup, "steps": args.steps, "seed": args.seed,
@@ -673,7 +734,8 @@ def cmd_env(args):
     report = {"versions": v, "platform": f"{platform.system()} {platform.release()}"}
     print("=" * 72)
     print(f"python {v['python']} on {report['platform']}")
-    print(f"torch {v['torch']} (CUDA {v['cuda']}, cuDNN {v['cudnn']}) | transformers {v['transformers']} "
+    print(f"torch {v['torch']} (CUDA {v['cuda']}, cuDNN {v['cudnn']}, cuBLAS loaded {v['cublas'] or 'unknown'}) "
+          f"| transformers {v['transformers']} "
           f"| peft {v['peft']} | triton {v['triton']}")
     if v["transformers"] is None:
         problems.append("transformers is not installed: pip install -r requirements.txt")
@@ -838,6 +900,8 @@ def cmd_report(args):
     masked = sorted((r for r in untagged.values() if r["mode"] == "masked" and r.get("density") is not None),
                     key=lambda r: r["density"])
     topk = [r for r in untagged.values() if r["mode"] == "top_k"]
+    dense = untagged.get("dense_linears")
+    m5 = next((r for r in masked if abs(r["density"] - H1_DENSITY) < 1e-9), None)
     ref = full or (steps[-1] if steps else None)
 
     out("# Phase 0 report")
@@ -849,8 +913,12 @@ def cmd_report(args):
             f"({ref['batch'] * ref['seq_len']} tokens) | {ref['dtype']} | grad-ckpt "
             f"{'on' if ref['grad_ckpt'] else 'off'}")
         if vv:
-            out(f"- torch {vv.get('torch')} (CUDA {vv.get('cuda')}), transformers {vv.get('transformers')}, "
-                f"peft {vv.get('peft')}")
+            out(f"- torch {vv.get('torch')} (CUDA {vv.get('cuda')}, cuBLAS {vv.get('cublas') or 'not recorded'}), "
+                f"transformers {vv.get('transformers')}, peft {vv.get('peft')}")
+        cbs = {r.get("versions", {}).get("cublas") for r in untagged.values()} - {None}
+        if len(cbs) > 1:
+            out(f"- **WARNING: runs loaded different cuBLAS versions ({', '.join(sorted(cbs))})**, "
+                "so their step times are not comparable.")
         out(f"- attention: SDPA backend `{ref.get('sdpa_backend') or 'not recorded'}`")
     out(f"- results folder: `{d}`")
     out("")
@@ -879,7 +947,7 @@ def cmd_report(args):
 
     # --- step table
     if runs:
-        order = {"full": 0, "dx_only": 1, "lora": 2, "top_k": 3, "masked": 4}
+        order = {"full": 0, "dense_linears": 1, "dx_only": 2, "lora": 3, "top_k": 4, "masked": 5}
         rows = sorted(runs.items(), key=lambda kv: (order.get(kv[1]["mode"], 9), kv[1].get("density") or 0,
                                                      kv[1].get("top_k") or 0, kv[0]))
         cats = ["matmul", "attention", "optimizer", "other", "memcpy/memset"]
@@ -920,6 +988,13 @@ def cmd_report(args):
     for r in masked:
         if full:
             ratios[f"masked {r['density']:g} / full"] = r["step_ms_median"] / full["step_ms_median"]
+    if dense and full:
+        ratios["dense_linears / full"] = dense["step_ms_median"] / full["step_ms_median"]
+    for r in masked:
+        if dense:
+            ratios[f"masked {r['density']:g} / dense_linears"] = r["step_ms_median"] / dense["step_ms_median"]
+    if m5 and dx:
+        ratios["masked 0.05 / dx_only"] = m5["step_ms_median"] / dx["step_ms_median"]
     if ratios:
         out("## Ratios")
         out("")
@@ -985,14 +1060,25 @@ def cmd_report(args):
         checks.append(("1. ceiling: full / dx_only >= 1.25", f"{x:.3f}", st))
     else:
         checks.append(("1. ceiling: full / dx_only >= 1.25", "missing full or dx_only run", "MISSING"))
-    m5 = next((r for r in masked if abs(r["density"] - H1_DENSITY) < 1e-9), None)
     if full and m5:
         x = m5["step_ms_median"] / full["step_ms_median"]
         checks.append(("2. H1: masked-5% step >= 0.9 x full step", f"{x:.3f}",
                        "PASS" if x >= H1_MASKED_VS_FULL else "FAIL"))
     else:
         checks.append(("2. H1: masked-5% step >= 0.9 x full step", "missing full or masked 0.05 run", "MISSING"))
+    # Extra rows that do not change the verdict. Full FT also trains the embeddings, LM head, norms
+    # and biases, which masked mode freezes (and PyTorch skips for free), so check 2 compares
+    # different sets of trained weights. 2b compares masked with dense FT of the same weights.
+    # 1b is the ceiling measured from today's sparse FT, the step a sparse W-pass would replace.
     info_rows = []
+    if m5 and dx:
+        x = m5["step_ms_median"] / dx["step_ms_median"]
+        info_rows.append(("1b. ceiling over masked FT: masked-5% / dx_only >= 1.25", f"{x:.3f}",
+                          "pass" if x >= GO_CEILING else "fail"))
+    if m5 and dense:
+        x = m5["step_ms_median"] / dense["step_ms_median"]
+        info_rows.append(("2b. H1, same weights trained: masked-5% / dense_linears >= 0.9", f"{x:.3f}",
+                          "pass" if x >= H1_MASKED_VS_FULL else "fail"))
     if wave:
         sms = wave["sms"]
         under = [r for r in wave["rows"] if r["active_tiles"] <= sms]
@@ -1057,6 +1143,18 @@ def cmd_report(args):
     out("")
     out(f"**Verdict: {verdict}**")
     out("")
+    c2 = next(c for c in checks if c[0].startswith("2."))
+    if c2[2] == "FAIL" and m5 and dense and m5["step_ms_median"] / dense["step_ms_median"] >= H1_MASKED_VS_FULL:
+        out(f"> Check 2 fails only against full FT. Full FT also trains the embeddings, LM head, norms and "
+            f"biases. Masked mode freezes them, and PyTorch skips their dW and optimizer work for free. "
+            f"With the same weights trained, masked-5% takes "
+            f"{m5['step_ms_median'] / dense['step_ms_median']:.3f} x the dense step (row 2b), so the "
+            f"mask itself saves almost nothing.")
+        out("")
+    if info_rows:
+        out("Rows without bold results do not change the verdict. 1b and 2b: `dense_linears` is dense FT of "
+            "exactly the weights masked mode trains (every decoder nn.Linear weight).")
+        out("")
     out("The wave sweep uses cuBLAS on contiguous slices, so it is an optimistic stand-in for the naive "
         "one-block-per-tile kernel in H2.")
     out("")
@@ -1067,6 +1165,7 @@ def cmd_report(args):
         f.write(text + "\n")
     with open(os.path.join(d, "summary.json"), "w") as f:
         json.dump({"ratios": ratios, "checks": [{"check": c[0], "value": c[1], "result": c[2]} for c in checks],
+                   "info": [{"check": c[0], "value": c[1], "result": c[2]} for c in info_rows],
                    "verdict": verdict, "settings_consistent": len(cfgs) <= 1,
                    "runs": {k: {"file": r["_file"], "step_ms": r["step_ms_median"]} for k, r in runs.items()}},
                   f, indent=2)
@@ -1084,7 +1183,7 @@ def main():
     s = sub.add_parser("step", help="profile one fine-tuning setup")
     s.add_argument("--model", default="meta-llama/Llama-3.2-1B")
     s.add_argument("--tiny", action="store_true", help="random tiny Llama, no download (smoke test)")
-    s.add_argument("--mode", default="full", choices=["full", "dx_only", "lora", "top_k", "masked"])
+    s.add_argument("--mode", default="full", choices=["full", "dx_only", "lora", "top_k", "masked", "dense_linears"])
     s.add_argument("--batch", type=int, default=2)
     s.add_argument("--seq-len", type=int, default=1024)
     s.add_argument("--dtype", default="bf16", choices=["bf16", "fp32"])

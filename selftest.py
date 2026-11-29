@@ -9,12 +9,13 @@ What the Phase 0 numbers depend on, checked one by one:
   1. backward depth of every mode, with and without gradient checkpointing (exact matmul counts)
   2. masked mode: gradients equal the dense gradient inside active tiles and are zero elsewhere,
      and an optimizer step leaves masked-out weights unchanged
-  3. LoRA adapters are bf16 (no fp32 matmuls)
-  4. the profiler breakdown is not empty and does not count annotations
-  5. using more memory than was free exits with the out-of-memory code
-  6. the GPU architecture check (sm_86 code runs on sm_89)
-  7. the report's go / no-go verdicts on synthetic results
-  8. an attention backend other than SDPA's math path is available (warning only)
+  3. dense_linears trains exactly the tensors masked mode trains, with the same optimizer settings
+  4. LoRA adapters are bf16 (no fp32 matmuls)
+  5. the profiler breakdown is not empty and does not count annotations
+  6. using more memory than was free exits with the out-of-memory code
+  7. the GPU architecture check (sm_86 code runs on sm_89)
+  8. the report's go / no-go verdicts and extra rows on synthetic results
+  9. an attention backend other than SDPA's math path is available (warning only)
 Exit code 0 when every check passes.
 """
 
@@ -92,6 +93,7 @@ def test_backward_depth():
         "dx_only": n_lin + 1,             # dX only, through every layer
         "top_k": 2 * per_layer + 1,       # top layer dX + dW, lm_head dX; nothing below
         "masked": 2 * (n_lin + 1) - 4,    # no lm_head dW, no dX into layer 0's q/k/v (input is frozen)
+        "dense_linears": 2 * (n_lin + 1) - 4,   # same tensors as masked, so the same matmuls
     }
     got = {}
     for mode in expect:
@@ -106,10 +108,10 @@ def test_backward_depth():
             f"more or less backward work than it should)")
     # Checkpointing adds a forward recompute of every layer that backward goes through. PyTorch stops
     # recomputing once it has what backward needs, so a layer costs <= per_layer matmuls. top_k=1 must
-    # recompute exactly one layer; full / dx_only / masked must recompute all L layers.
+    # recompute exactly one layer; the other modes must recompute all L layers.
     extra = {m: got[(m, True)] - got[(m, False)] for m in expect}
     assert 0 < extra["top_k"] <= per_layer, f"top_k=1 recompute is {extra['top_k']} matmuls, not one layer"
-    for m in ("full", "dx_only", "masked"):
+    for m in ("full", "dx_only", "masked", "dense_linears"):
         assert extra[m] == L * extra["top_k"], (
             f"{m}: grad-ckpt recompute is {extra[m]} matmuls, expected {L} layers x {extra['top_k']}")
     return {f"{k[0]}{'+ckpt' if k[1] else ''}": v for k, v in got.items()}
@@ -152,6 +154,30 @@ def test_masked_gradients():
         active = (W.grad.reshape(to, B, ti, B).abs().amax(dim=(1, 3)) > 0)
         assert not (moved & ~active).any(), f"{name}: optimizer moved weights outside the active tiles"
     return {"weights_checked": checked, "tiles_per_weight_example": info["tile_census"][0]}
+
+
+def test_matched_baseline():
+    """dense_linears is the matched baseline for masked: the same trainable tensors (no embeddings,
+    LM head, norms or biases), the same optimizer settings, and a dense dW (no tile is zeroed)."""
+    masked, a, _ = build(mode="masked", block=64)
+    dense, ad, _ = build(mode="dense_linears", block=64)
+    tm = {n for n, p in masked.named_parameters() if p.requires_grad}
+    td = {n for n, p in dense.named_parameters() if p.requires_grad}
+    assert tm == td, f"trainable tensors differ: only masked {sorted(tm - td)[:3]}, only dense {sorted(td - tm)[:3]}"
+    assert not any(k in n for n in td for k in ("embed", "lm_head", "norm", "bias")), "frozen parts are trainable"
+    om, od = ps.make_optimizer(masked, a, DEV), ps.make_optimizer(dense, ad, DEV)
+    for key in ("lr", "weight_decay", "betas", "eps"):
+        assert om.defaults[key] == od.defaults[key], f"optimizer {key} differs: {om.defaults[key]} vs {od.defaults[key]}"
+    ids = ids_for(dense)
+    dense(input_ids=ids, labels=ids).loss.backward()
+    B, zero_tiles = 64, 0
+    for name, mod in ps.decoder_layers(dense).named_modules():
+        if isinstance(mod, nn.Linear):
+            g = mod.weight.grad
+            tiles = g.reshape(g.shape[0] // B, B, g.shape[1] // B, B).abs().amax(dim=(1, 3))
+            zero_tiles += int((tiles == 0).sum())
+    assert zero_tiles == 0, f"dense_linears has {zero_tiles} all-zero gradient tiles (looks masked)"
+    return {"trainable_tensors": len(td), "weight_decay": od.defaults["weight_decay"]}
 
 
 def test_lora_bf16():
@@ -210,7 +236,7 @@ def test_arch_supported():
     return {"cases": len(cases)}
 
 
-def _write_results(d, full=100.0, dx=70.0, m5=95.0, wave_frac=0.3, batch2=2, with_wave=True):
+def _write_results(d, full=100.0, dx=70.0, m5=95.0, wave_frac=0.3, batch2=2, with_wave=True, dense=None):
     def step(mode, ms, batch=2, **extra):
         r = {"mode": mode, "model": "synthetic", "gpu": {"name": "TestGPU", "sms": 10}, "batch": batch,
              "seq_len": 1024, "dtype": "bf16", "grad_ckpt": False, "sdpa_backend": "cudnn", "tag": "",
@@ -223,6 +249,8 @@ def _write_results(d, full=100.0, dx=70.0, m5=95.0, wave_frac=0.3, batch2=2, wit
     runs = {"full": step("full", full), "dx_only": step("dx_only", dx, batch=batch2),
             "lora": step("lora", 90.0, lora_r=16), "top_k_k4": step("top_k", 60.0, top_k=4),
             "masked_d0.05": step("masked", m5, density=0.05, block=128, tile_census=[])}
+    if dense is not None:
+        runs["dense_linears"] = step("dense_linears", dense, block=128)
     for k, r in runs.items():
         with open(os.path.join(d, f"step_{k}.json"), "w") as f:
             json.dump(r, f)
@@ -251,7 +279,22 @@ def test_report_verdicts():
             ps.cmd_report(argparse.Namespace(dir=d))
         s = json.load(open(os.path.join(d, "summary.json")))
         assert s["settings_consistent"] is False, "mixed batch sizes were not flagged"
-    return {"cases": len(cases) + 1}
+    # Extra rows: check 2 fails against full FT (0.85) but passes against the matched baseline
+    # (85 / 86 = 0.988). The verdict must stay HOLD, rows 1b / 2b must be right, and the report
+    # must say why check 2 failed.
+    with tempfile.TemporaryDirectory() as d:
+        _write_results(d, m5=85.0, dense=86.0)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ps.cmd_report(argparse.Namespace(dir=d))
+        s = json.load(open(os.path.join(d, "summary.json")))
+        md = open(os.path.join(d, "summary.md"), encoding="utf-8").read()
+        assert s["verdict"].startswith("HOLD"), f"extra rows changed the verdict: {s['verdict'][:40]}"
+        info = {c["check"].split(".")[0]: c for c in s["info"]}
+        assert info["2b"]["value"] == "0.988" and info["2b"]["result"] == "pass", f"row 2b: {info.get('2b')}"
+        assert info["1b"]["value"] == "1.214" and info["1b"]["result"] == "fail", f"row 1b: {info.get('1b')}"
+        assert abs(s["ratios"]["masked 0.05 / dense_linears"] - 85 / 86) < 1e-9
+        assert "Check 2 fails only against full FT" in md, "report does not explain the check 2 failure"
+    return {"cases": len(cases) + 2}
 
 
 def test_attention_backend():
@@ -267,8 +310,9 @@ def test_attention_backend():
     return {"auto_backend": name, "warning": "only the slow math path works" if name == "math" else None}
 
 
-TESTS = [test_backward_depth, test_masked_gradients, test_lora_bf16, test_profiler_breakdown,
-         test_spill_check, test_arch_supported, test_report_verdicts, test_attention_backend]
+TESTS = [test_backward_depth, test_masked_gradients, test_matched_baseline, test_lora_bf16,
+         test_profiler_breakdown, test_spill_check, test_arch_supported, test_report_verdicts,
+         test_attention_backend]
 
 
 def main():

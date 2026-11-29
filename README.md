@@ -67,8 +67,8 @@ python run_phase0.py --tiny
 ```bash
 python run_phase0.py --model meta-llama/Llama-3.2-1B
 ```
-This runs full FT, dx_only, LoRA r=16, top-4 layers, masked at 1 / 5 / 10%, and the wave sweep, then
-writes the report. Each run is a separate process, so GPU memory starts clean every time.
+This runs full FT, `dense_linears` (see below), dx_only, LoRA r=16, top-4 layers, masked at 1 / 5 / 10%,
+and the wave sweep, then writes the report. Each run is a separate process, so GPU memory starts clean every time.
 
 Output goes to `results/<gpu>/<model>/`, e.g. `results/rtx-4080-super/llama-3.2-1b/`:
 
@@ -88,7 +88,7 @@ Useful options:
 | `--oom-fallback batch1\|ckpt\|none` | What to try if full FT runs out of memory (see section 5) |
 | `--sdpa auto\|flash\|cudnn\|efficient\|math` | Attention backend (see section 4) |
 | `--densities 0.01 0.05 0.10`, `--top-k 4`, `--block 128` | Sweep settings |
-| `--skip lora wave ...` | Leave runs out |
+| `--skip lora wave ...` | Leave runs out (`dense_linears`, `dx_only`, `lora`, `top_k`, `masked`, `wave`) |
 
 To rebuild the report from existing results: `python profile_step.py report --dir results/<gpu>/<model>`.
 
@@ -105,6 +105,20 @@ These are the checks from plan section 5. The SM count is read from the GPU, so 
 | 2. H1, the waste is real | masked-5% step time `>= 0.9 x` full-FT step time |
 | 3. H2, the imbalance is real | mean wave throughput over 1 to SM-count tiles `< 50%` of the dense matmul |
 
+Two extra rows sit under the checks. They do **not** change the verdict:
+
+| Row | Value | Why |
+|---|---|---|
+| 1b | `masked-5% / dx_only` (reference 1.25) | The ceiling measured from today's sparse FT, the step a sparse W-pass would replace |
+| 2b | `masked-5% / dense_linears` (reference 0.9) | H1 with the same weights trained on both sides |
+
+Full FT also trains the embeddings, LM head, norms and biases. Masked mode freezes them, and PyTorch
+skips the dW and optimizer work of a frozen tensor for free. In Llama-3.2-1B the tied embedding / LM
+head alone is 263M of 1.24B parameters, so check 2 partly measures that freezing, not the mask.
+`dense_linears` trains exactly the tensors masked mode trains, densely and with the same optimizer
+settings, so row 2b shows what the mask itself saves. When check 2 fails but 2b passes, the report
+says so under the verdict.
+
 For check 3 the report also shows the maximum and the value at exactly SM-count tiles. At that
 point every SM gets exactly one tile, and cuBLAS can run it near dense speed (85% of dense on the
 5070 Ti at M = 2048 tokens), so
@@ -114,12 +128,13 @@ real per-weight tile counts of each masked run.
 ### Self-test and overnight validation
 
 ```bash
-python selftest.py          # 8 correctness checks on a tiny model, about 15 s on a GPU
+python selftest.py          # 9 correctness checks on a tiny model, about 15 s on a GPU
 python run_overnight.py     # self-test, then Phase 0 repeated many times on each model, then variants
 ```
 `selftest.py` checks what the numbers depend on:
 - the exact backward work of every mode, with and without grad-ckpt
 - that masked gradients match the dense gradient on active tiles and are zero elsewhere
+- that `dense_linears` trains exactly the tensors masked mode trains, with the same optimizer settings
 - that LoRA adapters are bf16
 - that the profiler doesn't double-count
 - spill detection
@@ -138,6 +153,7 @@ It writes `results/overnight/<gpu>/<time>/overnight_summary.md`, with the mean, 
 maximum of every step time and ratio, how often each check passed, and drift over the night. It stops
 starting new runs after `--hours` (default 9). On Windows it keeps the PC awake while it runs. For a
 quick dry run: `python run_overnight.py --models tiny --repeats 2 --steps 3 --wave-reps 5`.
+`--skip lora top_k` leaves runs out of every sweep, and `--variants none` skips the variants.
 
 ## 4. Attention backend
 
@@ -180,6 +196,7 @@ python profile_step.py step --model $M --mode dx_only
 python profile_step.py step --model $M --mode lora
 python profile_step.py step --model $M --mode top_k --top-k 4
 for d in 0.01 0.05 0.10; do python profile_step.py step --model $M --mode masked --density $d; done
+python profile_step.py step --model $M --mode dense_linears     # matched baseline for masked
 python profile_step.py wave --tokens 2048          # M = batch x seq_len
 python profile_step.py report --dir results
 nsys profile -o full_ft --trace cuda,nvtx python profile_step.py step --model $M --mode full --steps 5 --nvtx
@@ -202,5 +219,9 @@ These are things the profiler does deliberately. Check them if numbers look odd.
 - **"GPU busy" is approximate.** It compares profiled kernel time with un-profiled wall time.
 - **The wave sweep is optimistic.** It uses cuBLAS on contiguous slices, so it is a stand-in for
   the naive one-block-per-tile kernel, not that kernel itself.
-- **Masked mode trains only the decoder `nn.Linear` weights.** Embeddings, norms and the LM head
-  stay frozen, and the dense dW is computed and then masked, like most current sparse-FT code.
+- **Masked mode trains only the decoder `nn.Linear` weights.** Embeddings, norms, biases and the LM
+  head stay frozen, and the dense dW is computed and then masked, like most current sparse-FT code.
+  `dense_linears` trains the same weights without the mask (and without weight decay, as masked).
+- **The cuBLAS version is read from the loaded library.** `torch.version.cuda` only says which
+  toolkit torch was built with. A separately installed cuBLAS (the GB10 fix, 12.8 to 12.9) shows up
+  only in the `cuBLAS` field of the report header and of every result file.

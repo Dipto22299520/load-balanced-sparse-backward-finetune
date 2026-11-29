@@ -12,8 +12,8 @@ What it does:
   2. Runs full FT first. Full FT needs the most memory, so if it runs out of memory the runner
      retries with a smaller setting (see --oom-fallback). It then uses that SAME setting for
      every other run, as the plan requires.
-  3. Runs dx_only, lora, top_k and masked at each density, then the wave sweep at
-     M = batch x seq_len tokens.
+  3. Runs dense_linears (dense FT of the weights masked mode trains, the matched baseline for H1),
+     dx_only, lora, top_k and masked at each density, then the wave sweep at M = batch x seq_len.
   4. Optionally records an Nsight Systems timeline of full FT (--nsys).
   5. `profile_step.py report` writes summary.md with the go / no-go checks.
 
@@ -114,7 +114,8 @@ def main():
     ap.add_argument("--steps", type=int, default=10)
     ap.add_argument("--wave-reps", type=int, default=20, help="timing repetitions per wave point")
     ap.add_argument("--warmup", type=int, default=3)
-    ap.add_argument("--skip", nargs="+", default=[], choices=["dx_only", "lora", "top_k", "masked", "wave"],
+    ap.add_argument("--skip", nargs="+", default=[],
+                    choices=["dense_linears", "dx_only", "lora", "top_k", "masked", "wave"],
                     help="runs to leave out")
     ap.add_argument("--nsys", action="store_true", help="also record an Nsight Systems timeline of full FT")
     ap.add_argument("--out", default="results", help="root folder; results go to <out>/<gpu>/<model>/")
@@ -180,6 +181,8 @@ def main():
 
     # 3. the other modes, then the wave sweep ------------------------------------------------------
     todo = []
+    if "dense_linears" not in args.skip:
+        todo.append(("dense_linears", ["--block", str(args.block)]))
     if "dx_only" not in args.skip:
         todo.append(("dx_only", []))
     if "lora" not in args.skip:
