@@ -10,6 +10,7 @@ What the Phase 0 numbers depend on, checked one by one:
   2. masked mode: gradients equal the dense gradient inside active tiles and are zero elsewhere,
      and an optimizer step leaves masked-out weights unchanged
   3. dense_linears trains exactly the tensors masked mode trains, with the same optimizer settings
+  3b. sparse_opt (optimizer state only for active tiles) matches masked mode's update bit for bit
   4. LoRA adapters are bf16 (no fp32 matmuls)
   5. the profiler breakdown is not empty and does not count annotations
   6. using more memory than was free exits with the out-of-memory code
@@ -180,6 +181,54 @@ def test_matched_baseline():
     return {"trainable_tensors": len(td), "weight_decay": od.defaults["weight_decay"]}
 
 
+def test_sparse_optimizer():
+    """sparse_opt (TileAdamW: AdamW state and update only for the active tiles) gives bit for bit
+    what masked mode gives: the same AdamW applied densely to masked gradients. Inactive tiles never
+    move, the trained tensors match masked mode, and the optimizer state is ~density x dense.
+    Both optimizers get the same gradients, so attention-backward nondeterminism can't interfere."""
+    masked, _, _ = build(mode="masked", block=64)
+    model, a, _ = build(mode="sparse_opt", block=64)
+    tm = {n for n, p in masked.named_parameters() if p.requires_grad}
+    ts = {n for n, p in model.named_parameters() if p.requires_grad}
+    assert tm == ts, "sparse_opt trains different tensors than masked"
+    opt = ps.make_optimizer(model, a, DEV)
+    assert isinstance(opt, ps.TileAdamW), f"sparse_opt got {type(opt).__name__}"
+    lr = 1e-2                       # big enough that bf16 weights visibly move in 3 steps
+    for g in opt.param_groups:
+        g["lr"] = lr
+    tiles = model._block_tiles
+    refs, masks, init = [], [], []
+    for W, rows, cols, B in tiles:
+        to, ti = W.shape[0] // B, W.shape[1] // B
+        m = torch.zeros(to, ti, device=W.device, dtype=torch.bool)
+        m[rows, cols] = True
+        masks.append(m[:, None, :, None].expand(to, B, ti, B).reshape(W.shape))
+        refs.append(W.detach().clone())
+        init.append(W.detach().clone())
+    ref_opt = torch.optim.AdamW(refs, lr=lr, weight_decay=opt.defaults["weight_decay"],
+                                **({"fused": True} if CUDA else {}))
+    ids = ids_for(model)
+    for _ in range(3):
+        model(input_ids=ids, labels=ids).loss.backward()
+        for (W, *_), r, m in zip(tiles, refs, masks):
+            r.grad = W.grad * m
+        ref_opt.step()
+        ref_opt.zero_grad(set_to_none=True)
+        opt.step()
+        opt.zero_grad(set_to_none=True)
+    diff = max((W.detach().float() - r.float()).abs().max().item() for (W, *_), r in zip(tiles, refs))
+    assert diff == 0, f"sparse_opt differs from dense AdamW on masked grads by up to {diff}"
+    moved_out = sum(int(((W.detach() != w0) & ~m).sum()) for (W, *_), w0, m in zip(tiles, init, masks))
+    moved_in = sum(int(((W.detach() != w0) & m).sum()) for (W, *_), w0, m in zip(tiles, init, masks))
+    assert moved_out == 0, f"{moved_out} elements outside the active tiles changed"
+    assert moved_in > 0, "no active element changed (the test would pass trivially)"
+    state = sum(t.numel() for st in opt.state.values() for k, t in st.items() if k in ("exp_avg", "exp_avg_sq"))
+    dense_state = 2 * sum(W.numel() for W, *_ in tiles)
+    frac = state / dense_state
+    assert abs(frac - a.density) < 0.05, f"optimizer state is {frac:.3f} of dense, expected ~{a.density}"
+    return {"weights": len(tiles), "state_vs_dense": round(frac, 3), "active_elements_moved": moved_in}
+
+
 def test_lora_bf16():
     m, _, info = build(mode="lora")
     dtypes = {str(p.dtype) for p in m.parameters() if p.requires_grad}
@@ -310,8 +359,8 @@ def test_attention_backend():
     return {"auto_backend": name, "warning": "only the slow math path works" if name == "math" else None}
 
 
-TESTS = [test_backward_depth, test_masked_gradients, test_matched_baseline, test_lora_bf16,
-         test_profiler_breakdown, test_spill_check, test_arch_supported, test_report_verdicts,
+TESTS = [test_backward_depth, test_masked_gradients, test_matched_baseline, test_sparse_optimizer,
+         test_lora_bf16, test_profiler_breakdown, test_spill_check, test_arch_supported, test_report_verdicts,
          test_attention_backend]
 
 
