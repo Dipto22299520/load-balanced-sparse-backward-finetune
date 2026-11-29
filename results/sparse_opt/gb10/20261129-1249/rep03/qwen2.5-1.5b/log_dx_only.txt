@@ -1,0 +1,50 @@
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+Loading weights:   0%|          | 0/338 [00:00<?, ?it/s]Loading weights: 100%|██████████| 338/338 [00:00<00:00, 8963.09it/s]
+attention: SDPA backend 'flash' (auto)
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/profiler/profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+ERROR:2026-11-29 13:16:42 929269:929269 DeviceProperties.cpp:209] (x1) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:42 929269:929269 DeviceProperties.cpp:209] (x1001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:42 929269:929269 DeviceProperties.cpp:209] (x2001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:42 929269:929269 DeviceProperties.cpp:209] (x3001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x4001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x5001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x6001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x7001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x8001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x9001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x10001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x11001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x12001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x13001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x14001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x15001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x16001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 13:16:43 929269:929269 DeviceProperties.cpp:209] (x17001) Failed to calculate occupancy, status = 2
+
+========================================================================
+mode=dx_only  model=Qwen/Qwen2.5-1.5B  device=NVIDIA GB10 (48 SMs)
+params with grad: 0 / 1,543,714,304 (0.00%)
+step time (median of 20): 415.8 ms | tokens/s: 4,925 | peak mem: 10.96 GiB
+GPU kernel time per step: 326.7 ms  (busy ~79%, gaps/launch overhead ~21%)
+   matmul             177.5 ms   54.3%
+   other              127.3 ms   39.0%
+   attention           15.5 ms    4.7%
+   memcpy/memset        6.4 ms    1.9%
+top kernels:
+      56.49 ms  x339   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      49.19 ms  x168   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4
+      38.25 ms  x252   void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10:
+      24.32 ms  x252   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      22.75 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, fl
+      22.46 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, flo
+      22.01 ms  x3     void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_
+      21.37 ms  x84    void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results/sparse_opt/gb10/20261129-1249/rep03/qwen2.5-1.5b/step_dx_only.json
