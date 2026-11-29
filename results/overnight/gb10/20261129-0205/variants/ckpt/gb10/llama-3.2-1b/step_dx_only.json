@@ -1,0 +1,148 @@
+{
+  "mode": "dx_only",
+  "model": "meta-llama/Llama-3.2-1B",
+  "gpu": {
+    "name": "NVIDIA GB10",
+    "sms": 48,
+    "total_mem_gib": 121.63
+  },
+  "batch": 2,
+  "seq_len": 1024,
+  "dtype": "bf16",
+  "grad_ckpt": true,
+  "attn": "sdpa",
+  "sdpa_backend": "flash",
+  "density": null,
+  "block": null,
+  "top_k": null,
+  "lora_r": null,
+  "tag": "",
+  "warmup": 3,
+  "steps": 20,
+  "seed": 0,
+  "versions": {
+    "python": "3.12.3",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": "3.6.0"
+  },
+  "timestamp": "2026-11-29T03:58:48",
+  "step_ms_median": 404.45,
+  "step_ms_all": [
+    404.16,
+    395.19,
+    413.24,
+    411.54,
+    408.13,
+    404.44,
+    411.46,
+    404.68,
+    398.14,
+    408.46,
+    405.35,
+    407.99,
+    399.93,
+    400.09,
+    414.5,
+    395.77,
+    404.46,
+    398.06,
+    395.29,
+    401.5
+  ],
+  "tokens_per_s": 5063.7,
+  "peak_mem_gib": 5.885,
+  "peak_reserved_gib": 6.48,
+  "free_vram_at_start_gib": 34.989,
+  "step_spread": 1.025,
+  "params_total": 1235814400,
+  "params_with_grad": 0,
+  "gpu_kernel_ms_per_step": 315.35,
+  "gpu_busy_frac_approx": 0.78,
+  "breakdown_ms_per_step": {
+    "other": 108.4,
+    "memcpy/memset": 5.05,
+    "matmul": 187.03,
+    "attention": 14.87
+  },
+  "top_kernels": [
+    {
+      "ms_per_step": 81.741,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 387
+    },
+    {
+      "ms_per_step": 68.434,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_nn_align8>(cutlass_80_tensorop_bf16_s168",
+      "calls": 195
+    },
+    {
+      "ms_per_step": 26.678,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16,",
+      "calls": 192
+    },
+    {
+      "ms_per_step": 19.698,
+      "name": "void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, float, at::native::(anonymous namespace)::",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 19.024,
+      "name": "void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, float, at::native::(anonymous namespace)::L",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 15.795,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_nn_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 144
+    },
+    {
+      "ms_per_step": 14.534,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 48
+    },
+    {
+      "ms_per_step": 13.512,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<float, float, float, at::native::binary_inte",
+      "calls": 297
+    },
+    {
+      "ms_per_step": 9.293,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul> >(i",
+      "calls": 480
+    },
+    {
+      "ms_per_step": 6.89,
+      "name": "void pytorch_flash::flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel<Flash_bwd_kernel_traits<64, 64, 128, 8, 2, 4, 4, true, ",
+      "calls": 48
+    },
+    {
+      "ms_per_step": 6.08,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul> >(int, at::",
+      "calls": 99
+    },
+    {
+      "ms_per_step": 5.561,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 1ul> >(int, at::nati",
+      "calls": 6
+    },
+    {
+      "ms_per_step": 5.176,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x128_32x6_tn_align8>(cutlass_80_tensorop_s16816gemm_bf16_12",
+      "calls": 192
+    },
+    {
+      "ms_per_step": 5.012,
+      "name": "Memcpy DtoD (Device -> Device)",
+      "calls": 99
+    },
+    {
+      "ms_per_step": 4.193,
+      "name": "void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::bfloat16_t, Flash_k",
+      "calls": 96
+    }
+  ]
+}

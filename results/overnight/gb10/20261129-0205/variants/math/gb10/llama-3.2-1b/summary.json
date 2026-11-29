@@ -1,0 +1,61 @@
+{
+  "ratios": {
+    "full / dx_only": 1.2322287778148848,
+    "dW + optimizer share of full step": 0.18846238782598224,
+    "lora / dx_only": 1.101809590955756,
+    "full / lora": 1.1183681717146772,
+    "top_k 4 / full": 0.5467467025355844,
+    "masked 0.01 / full": 0.9368011081889542,
+    "masked 0.05 / full": 0.9299853446025979,
+    "masked 0.1 / full": 0.9307080765292807
+  },
+  "checks": [
+    {
+      "check": "1. ceiling: full / dx_only >= 1.25",
+      "value": "1.232",
+      "result": "BORDERLINE"
+    },
+    {
+      "check": "2. H1: masked-5% step >= 0.9 x full step",
+      "value": "0.930",
+      "result": "PASS"
+    },
+    {
+      "check": "3. H2: throughput at <= 48 tiles < 50% of dense",
+      "value": "mean 35.7% over 1-48 tiles (max 61.6% at 36; 35.8% at exactly 48 = one full wave)",
+      "result": "PASS"
+    }
+  ],
+  "verdict": "HOLD: not every go condition holds. Look at the failing checks before moving on.",
+  "settings_consistent": true,
+  "runs": {
+    "full": {
+      "file": "step_full.json",
+      "step_ms": 996.22
+    },
+    "dx_only": {
+      "file": "step_dx_only.json",
+      "step_ms": 808.47
+    },
+    "lora r=16": {
+      "file": "step_lora.json",
+      "step_ms": 890.78
+    },
+    "top_k 4": {
+      "file": "step_top_k_k4.json",
+      "step_ms": 544.68
+    },
+    "masked 0.01": {
+      "file": "step_masked_d0.01.json",
+      "step_ms": 933.26
+    },
+    "masked 0.05": {
+      "file": "step_masked_d0.05.json",
+      "step_ms": 926.47
+    },
+    "masked 0.1": {
+      "file": "step_masked_d0.1.json",
+      "step_ms": 927.19
+    }
+  }
+}

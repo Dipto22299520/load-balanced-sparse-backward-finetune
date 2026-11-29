@@ -1,0 +1,548 @@
+
+##### run_phase0.py started 2026-11-29T02:33:04
+
+========================================================================
+>>> environment check
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py env --json results/overnight/gb10/20261129-0205/rep04/.env_latest.json --model meta-llama/Llama-3.2-1B
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+========================================================================
+python 3.12.3 on Linux 7.0.0-1025-nvidia
+torch 2.10.0+cu128 (CUDA 12.8, cuDNN 91002) | transformers 5.24.1 | peft 0.22.0 | triton 3.6.0
+GPU 0: NVIDIA GB10 | 48 SMs | sm_121 | 121.6 GiB total, 34.4 GiB free | bf16 yes
+   driver 595.99.02 | utilisation 0% | 66 C | 7.52 W | SM clock 1183/3003 MHz
+model meta-llama/Llama-3.2-1B: reachable | 16 layers, hidden 2048, intermediate 8192, vocab 128256
+   attention: 32 heads, 8 kv heads, head_dim 64 (GQA) | SDPA backends that run it: flash, cudnn, math | auto picks: flash
+WARNING: 87.2 GiB of GPU memory is already in use. Full FT may run out of memory, and shared use makes timings noisy.
+environment OK
+[exit 0, 4 s]
+results folder: results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b
+
+========================================================================
+>>> full FT  (batch 2, seq 1024, grad-ckpt off)
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py step --model meta-llama/Llama-3.2-1B --mode full --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 146/146 [00:00<00:00, 12656.68it/s]
+attention: SDPA backend 'flash' (auto)
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/profiler/profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x1) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x1001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x2001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x3001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x4001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x5001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x6001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x7001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x8001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x9001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x10001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x11001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:33:41 303636:303636 DeviceProperties.cpp:209] (x12001) Failed to calculate occupancy, status = 2
+
+========================================================================
+mode=full  model=meta-llama/Llama-3.2-1B  device=NVIDIA GB10 (48 SMs)
+params with grad: 1,235,814,400 / 1,235,814,400 (100.00%)
+step time (median of 20): 528.9 ms | tokens/s: 3,872 | peak mem: 13.70 GiB
+GPU kernel time per step: 460.5 ms  (busy ~87%, gaps/launch overhead ~13%)
+   matmul             218.7 ms   47.5%
+   optimizer          113.3 ms   24.6%
+   other              110.8 ms   24.1%
+   attention           12.7 ms    2.8%
+   memcpy/memset        5.0 ms    1.1%
+top kernels:
+     113.33 ms  x180   void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(a
+      80.10 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_
+      47.72 ms  x147   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      47.30 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      22.96 ms  x243   void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10:
+      19.63 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, fl
+      18.82 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, flo
+      15.81 ms  x144   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/step_full.json
+[exit 0, 39 s]
+
+setting for every run: batch 2, seq 1024, grad-ckpt off
+
+========================================================================
+>>> dx_only
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py step --model meta-llama/Llama-3.2-1B --mode dx_only --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 146/146 [00:00<00:00, 6125.34it/s]
+attention: SDPA backend 'flash' (auto)
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/profiler/profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x1) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x1001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x2001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x3001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x4001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x5001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x6001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x7001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x8001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x9001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:16 303758:303758 DeviceProperties.cpp:209] (x10001) Failed to calculate occupancy, status = 2
+
+========================================================================
+mode=dx_only  model=meta-llama/Llama-3.2-1B  device=NVIDIA GB10 (48 SMs)
+params with grad: 0 / 1,235,814,400 (0.00%)
+step time (median of 20): 352.1 ms | tokens/s: 5,817 | peak mem: 8.08 GiB
+GPU kernel time per step: 288.6 ms  (busy ~82%, gaps/launch overhead ~18%)
+   matmul             173.4 ms   60.1%
+   other               97.5 ms   33.8%
+   attention           12.6 ms    4.3%
+   memcpy/memset        5.0 ms    1.7%
+top kernels:
+      93.48 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_
+      47.14 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      19.87 ms  x144   void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10:
+      19.42 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, fl
+      18.75 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, flo
+      15.28 ms  x144   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      14.44 ms  x48    void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3
+      13.46 ms  x297   void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<floa
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/step_dx_only.json
+[exit 0, 34 s]
+
+========================================================================
+>>> lora --lora-r 16
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py step --model meta-llama/Llama-3.2-1B --mode lora --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b --lora-r 16
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 146/146 [00:00<00:00, 12696.57it/s]
+attention: SDPA backend 'flash' (auto)
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/profiler/profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x1) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x1001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x2001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x3001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x4001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x5001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x6001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x7001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x8001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x9001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x10001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x11001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x12001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x13001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x14001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x15001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x16001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:34:53 303875:303875 DeviceProperties.cpp:209] (x17001) Failed to calculate occupancy, status = 2
+
+========================================================================
+mode=lora  model=meta-llama/Llama-3.2-1B  device=NVIDIA GB10 (48 SMs)
+params with grad: 11,272,192 / 1,247,086,592 (0.90%)
+step time (median of 20): 449.2 ms | tokens/s: 4,559 | peak mem: 8.88 GiB
+GPU kernel time per step: 384.6 ms  (busy ~86%, gaps/launch overhead ~14%)
+   matmul             217.1 ms   56.4%
+   other              147.8 ms   38.4%
+   attention           12.9 ms    3.3%
+   memcpy/memset        4.8 ms    1.3%
+   optimizer            2.0 ms    0.5%
+top kernels:
+      94.29 ms  x192   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_
+      48.30 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      37.23 ms  x1086  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c1
+      21.36 ms  x672   void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<c10:
+      20.17 ms  x144   void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10:
+      19.71 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, fl
+      18.76 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, flo
+      15.70 ms  x138   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/step_lora.json
+[exit 0, 38 s]
+
+========================================================================
+>>> top_k --top-k 4
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py step --model meta-llama/Llama-3.2-1B --mode top_k --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b --top-k 4
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 146/146 [00:00<00:00, 26348.62it/s]
+attention: SDPA backend 'flash' (auto)
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/profiler/profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+ERROR:2026-11-29 02:35:26 304025:304025 DeviceProperties.cpp:209] (x1) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:35:26 304025:304025 DeviceProperties.cpp:209] (x1001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:35:26 304025:304025 DeviceProperties.cpp:209] (x2001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:35:26 304025:304025 DeviceProperties.cpp:209] (x3001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:35:26 304025:304025 DeviceProperties.cpp:209] (x4001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:35:26 304025:304025 DeviceProperties.cpp:209] (x5001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:35:26 304025:304025 DeviceProperties.cpp:209] (x6001) Failed to calculate occupancy, status = 2
+
+========================================================================
+mode=top_k_k4  model=meta-llama/Llama-3.2-1B  device=NVIDIA GB10 (48 SMs)
+params with grad: 243,286,016 / 1,235,814,400 (19.69%)
+step time (median of 20): 280.4 ms | tokens/s: 7,303 | peak mem: 7.48 GiB
+GPU kernel time per step: 237.0 ms  (busy ~85%, gaps/launch overhead ~15%)
+   matmul             142.2 ms   60.0%
+   other               66.4 ms   28.0%
+   optimizer           22.6 ms    9.5%
+   attention            4.6 ms    2.0%
+   memcpy/memset        1.2 ms    0.5%
+top kernels:
+      61.56 ms  x51    void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_
+      47.30 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      22.59 ms  x36    void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(a
+      19.56 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, fl
+      18.84 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, flo
+      14.95 ms  x48    void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3
+      10.61 ms  x96    void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10:
+       8.89 ms  x36    void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/step_top_k_k4.json
+[exit 0, 31 s]
+
+========================================================================
+>>> masked --density 0.01 --block 128
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py step --model meta-llama/Llama-3.2-1B --mode masked --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b --density 0.01 --block 128
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 146/146 [00:00<00:00, 7289.23it/s]
+attention: SDPA backend 'flash' (auto)
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/profiler/profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x1) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x1001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x2001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x3001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x4001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x5001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x6001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x7001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x8001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x9001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x10001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x11001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:03 304136:304136 DeviceProperties.cpp:209] (x12001) Failed to calculate occupancy, status = 2
+
+========================================================================
+mode=masked_d0.01  model=meta-llama/Llama-3.2-1B  device=NVIDIA GB10 (48 SMs)
+params with grad: 973,078,528 / 1,235,814,400 (78.74%)
+params actually trained (unmasked): 9,961,472 (0.81%)
+step time (median of 20): 488.0 ms | tokens/s: 4,197 | peak mem: 12.44 GiB
+GPU kernel time per step: 411.1 ms  (busy ~84%, gaps/launch overhead ~16%)
+   matmul             219.4 ms   53.4%
+   other               97.6 ms   23.7%
+   optimizer           75.9 ms   18.5%
+   attention           13.3 ms    3.2%
+   memcpy/memset        4.9 ms    1.2%
+top kernels:
+      91.58 ms  x192   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_
+      75.89 ms  x141   void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(a
+      47.99 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      36.62 ms  x144   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      20.05 ms  x144   void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10:
+      19.62 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, fl
+      18.87 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, flo
+      15.12 ms  x138   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.01, SMs=48):
+   weight     shape            tiles  active  active/SMs
+   q_proj     2048x2048          256       3        0.06
+   k_proj     512x2048            64       1        0.02
+   v_proj     512x2048            64       1        0.02
+   o_proj     2048x2048          256       3        0.06
+   gate_proj  8192x2048         1024      10        0.21
+   up_proj    8192x2048         1024      10        0.21
+   down_proj  2048x8192         1024      10        0.21
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/step_masked_d0.01.json
+[exit 0, 38 s]
+
+========================================================================
+>>> masked --density 0.05 --block 128
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py step --model meta-llama/Llama-3.2-1B --mode masked --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b --density 0.05 --block 128
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 146/146 [00:00<00:00, 9440.22it/s]
+attention: SDPA backend 'flash' (auto)
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/profiler/profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x1) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x1001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x2001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x3001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x4001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x5001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x6001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x7001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x8001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x9001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x10001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x11001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:36:41 304260:304260 DeviceProperties.cpp:209] (x12001) Failed to calculate occupancy, status = 2
+
+========================================================================
+mode=masked_d0.05  model=meta-llama/Llama-3.2-1B  device=NVIDIA GB10 (48 SMs)
+params with grad: 973,078,528 / 1,235,814,400 (78.74%)
+params actually trained (unmasked): 48,496,640 (3.92%)
+step time (median of 20): 469.4 ms | tokens/s: 4,363 | peak mem: 12.44 GiB
+GPU kernel time per step: 387.6 ms  (busy ~83%, gaps/launch overhead ~17%)
+   matmul             196.3 ms   50.7%
+   other               97.1 ms   25.1%
+   optimizer           76.0 ms   19.6%
+   attention           13.2 ms    3.4%
+   memcpy/memset        4.9 ms    1.3%
+top kernels:
+      76.02 ms  x141   void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(a
+      68.98 ms  x192   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_
+      47.76 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      36.57 ms  x144   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      20.07 ms  x144   void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10:
+      19.56 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, fl
+      18.63 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, flo
+      14.92 ms  x138   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.05, SMs=48):
+   weight     shape            tiles  active  active/SMs
+   q_proj     2048x2048          256      13        0.27
+   k_proj     512x2048            64       3        0.06
+   v_proj     512x2048            64       3        0.06
+   o_proj     2048x2048          256      13        0.27
+   gate_proj  8192x2048         1024      51        1.06
+   up_proj    8192x2048         1024      51        1.06
+   down_proj  2048x8192         1024      51        1.06
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/step_masked_d0.05.json
+[exit 0, 38 s]
+
+========================================================================
+>>> masked --density 0.1 --block 128
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py step --model meta-llama/Llama-3.2-1B --mode masked --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b --density 0.1 --block 128
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 146/146 [00:00<00:00, 14942.74it/s]
+attention: SDPA backend 'flash' (auto)
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/profiler/profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x1) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x1001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x2001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x3001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x4001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x5001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x6001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x7001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x8001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x9001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x10001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x11001) Failed to calculate occupancy, status = 2
+ERROR:2026-11-29 02:37:19 304380:304380 DeviceProperties.cpp:209] (x12001) Failed to calculate occupancy, status = 2
+
+========================================================================
+mode=masked_d0.1  model=meta-llama/Llama-3.2-1B  device=NVIDIA GB10 (48 SMs)
+params with grad: 973,078,528 / 1,235,814,400 (78.74%)
+params actually trained (unmasked): 96,993,280 (7.85%)
+step time (median of 20): 477.6 ms | tokens/s: 4,289 | peak mem: 12.44 GiB
+GPU kernel time per step: 397.2 ms  (busy ~83%, gaps/launch overhead ~17%)
+   matmul             205.7 ms   51.8%
+   other               97.4 ms   24.5%
+   optimizer           75.9 ms   19.1%
+   attention           13.4 ms    3.4%
+   memcpy/memset        4.8 ms    1.2%
+top kernels:
+      77.98 ms  x192   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_
+      75.88 ms  x141   void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(a
+      47.62 ms  x195   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      36.76 ms  x144   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      20.05 ms  x144   void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10:
+      19.52 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, fl
+      18.76 ms  x3     void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, flo
+      15.44 ms  x138   void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.1, SMs=48):
+   weight     shape            tiles  active  active/SMs
+   q_proj     2048x2048          256      26        0.54
+   k_proj     512x2048            64       6        0.12
+   v_proj     512x2048            64       6        0.12
+   o_proj     2048x2048          256      26        0.54
+   gate_proj  8192x2048         1024     102        2.12
+   up_proj    8192x2048         1024     102        2.12
+   down_proj  2048x8192         1024     102        2.12
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/step_masked_d0.1.json
+[exit 0, 38 s]
+
+========================================================================
+>>> wave sweep (M = 2048 tokens)
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py wave --tokens 2048 --block 128 --reps 50 --out results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b
+/home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:435: UserWarning: 
+    Found GPU0 NVIDIA GB10 which is of cuda capability 12.1.
+    Minimum and Maximum cuda capability supported by this version of PyTorch is
+    (8.0) - (12.0)
+    
+  queued_call()
+
+========================================================================
+GPU NVIDIA GB10 | SMs=48 | tokens M=2048 | tile=128
+dense reference dW 8192x2048: 0.694 ms, 99.1 TFLOP/s
+ tiles  tiles/SM        ms   TFLOP/s  % of dense
+     1     0.021    0.0137      4.89        4.9%
+     2     0.042    0.0138       9.7        9.8%
+     4     0.083    0.0162     16.59       16.8%
+     8     0.167    0.0417     12.86       13.0%
+    16     0.333    0.0257     41.84       42.2%
+    32     0.667    0.0397      54.1       54.6%
+    48       1.0    0.0859     37.48       37.8%
+    49     1.021    0.1014     32.44       32.7%
+    96       2.0    0.2559     25.18       25.4%
+    97     2.021    0.2724      23.9       24.1%
+   144       3.0    0.3625     26.66       26.9%
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/wave_M2048_B128.json (plot tflops vs active_tiles; look for steps at multiples of 48)
+[exit 0, 3 s]
+
+========================================================================
+>>> report
+$ /home/user1/Desktop/ACL/load-balanced-sparse-backward-finetune/.venv/bin/python /home/user1/lbsb-overnight/profile_step.py report --dir results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b
+# Phase 0 report
+
+- GPU: **NVIDIA GB10** (48 SMs)
+- model: `meta-llama/Llama-3.2-1B` | batch 2 x seq 1024 (2048 tokens) | bf16 | grad-ckpt off
+- torch 2.10.0+cu128 (CUDA 12.8), transformers 5.24.1, peft 0.22.0
+- attention: SDPA backend `flash`
+- results folder: `results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b`
+
+## Step time
+
+| run | step ms | tokens/s | peak GiB | vs full | GPU busy | matmul | attention | optimizer | other | memcpy/memset |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| full | 528.9 | 3,872 | 13.70 | 1.00 | 87% | 218.7 | 12.7 | 113.3 | 110.8 | 5.0 |
+| dx_only | 352.1 | 5,817 | 8.09 | 0.67 | 82% | 173.4 | 12.6 | n/a | 97.5 | 5.0 |
+| lora r=16 | 449.2 | 4,559 | 8.88 | 0.85 | 86% | 217.1 | 12.9 | 2.0 | 147.8 | 4.8 |
+| top_k 4 | 280.4 | 7,304 | 7.48 | 0.53 | 84% | 142.2 | 4.6 | 22.6 | 66.4 | 1.2 |
+| masked 0.01 | 487.9 | 4,197 | 12.44 | 0.92 | 84% | 219.4 | 13.3 | 75.9 | 97.6 | 4.9 |
+| masked 0.05 | 469.4 | 4,363 | 12.44 | 0.89 | 83% | 196.3 | 13.2 | 76.0 | 97.1 | 4.9 |
+| masked 0.1 | 477.6 | 4,288 | 12.44 | 0.90 | 83% | 205.7 | 13.4 | 75.9 | 97.4 | 4.8 |
+
+Breakdown columns are GPU kernel ms per step (profiled). 'GPU busy' is approximate.
+
+## Ratios
+
+| ratio | value |
+|---|---:|
+| full / dx_only | 1.502 |
+| dW + optimizer share of full step | 0.334 |
+| lora / dx_only | 1.276 |
+| full / lora | 1.177 |
+| top_k 4 / full | 0.530 |
+| masked 0.01 / full | 0.923 |
+| masked 0.05 / full | 0.887 |
+| masked 0.1 / full | 0.903 |
+
+## Wave sweep (M = 2048 tokens, tile 128, 48 SMs)
+
+Dense reference dW 8192x2048: 0.694 ms, 99.1 TFLOP/s.
+
+| active tiles | tiles / SM | ms | TFLOP/s | % of dense |
+|---:|---:|---:|---:|---:|
+| 1 | 0.021 | 0.0137 | 4.89 | 4.9% |
+| 2 | 0.042 | 0.0138 | 9.7 | 9.8% |
+| 4 | 0.083 | 0.0162 | 16.59 | 16.8% |
+| 8 | 0.167 | 0.0417 | 12.86 | 13.0% |
+| 16 | 0.333 | 0.0257 | 41.84 | 42.2% |
+| 24 | 0.5 | 0.0933 | 17.26 | 17.4% |
+| 32 | 0.667 | 0.0397 | 54.1 | 54.6% |
+| 48 | 1.0 | 0.0859 | 37.48 | 37.8% |
+| 49 | 1.021 | 0.1014 | 32.44 | 32.7% |
+| 96 | 2.0 | 0.2559 | 25.18 | 25.4% |
+| 144 | 3.0 | 0.3625 | 26.66 | 26.9% |
+
+## Tile census (128x128 tiles, 48 SMs)
+
+Active tiles per weight matrix at each density, and that count as a fraction of the SM count.
+
+| weight | shape | tiles | active @ 0.01 | active @ 0.05 | active @ 0.1 |
+|---|---|---:|---:|---:|---:|
+| q_proj | 2048x2048 | 256 | 3 (0.06x SMs) | 13 (0.27x SMs) | 26 (0.54x SMs) |
+| k_proj | 512x2048 | 64 | 1 (0.02x SMs) | 3 (0.06x SMs) | 6 (0.12x SMs) |
+| v_proj | 512x2048 | 64 | 1 (0.02x SMs) | 3 (0.06x SMs) | 6 (0.12x SMs) |
+| o_proj | 2048x2048 | 256 | 3 (0.06x SMs) | 13 (0.27x SMs) | 26 (0.54x SMs) |
+| gate_proj | 8192x2048 | 1024 | 10 (0.21x SMs) | 51 (1.06x SMs) | 102 (2.12x SMs) |
+| up_proj | 8192x2048 | 1024 | 10 (0.21x SMs) | 51 (1.06x SMs) | 102 (2.12x SMs) |
+| down_proj | 2048x8192 | 1024 | 10 (0.21x SMs) | 51 (1.06x SMs) | 102 (2.12x SMs) |
+
+## Go / no-go (plan, section 5)
+
+| check | value | result |
+|---|---|---|
+| 1. ceiling: full / dx_only >= 1.25 | 1.502 | **PASS** |
+| 2. H1: masked-5% step >= 0.9 x full step | 0.887 | **FAIL** |
+| 3. H2: throughput at <= 48 tiles < 50% of dense | mean 35.1% over 1-48 tiles (max 59.5% at 37; 37.8% at exactly 48 = one full wave) | **PASS** |
+| info: one launch per weight at density 0.01 (1-10 tiles each) | 12.2% of dense | - |
+| info: one launch per weight at density 0.05 (3-51 tiles each) | 30.8% of dense | - |
+| info: one launch per weight at density 0.1 (6-102 tiles each) | 23.8% of dense | - |
+
+**Verdict: HOLD: not every go condition holds. Look at the failing checks before moving on.**
+
+The wave sweep uses cuBLAS on contiguous slices, so it is an optimistic stand-in for the naive one-block-per-tile kernel in H2.
+
+
+saved results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b/summary.md and summary.json
+[exit 0, 1 s]
+
+========================================================================
+>>> done
+setting: batch 2, seq 1024, grad-ckpt off
+results: results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b

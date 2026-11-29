@@ -1,0 +1,356 @@
+{
+  "started": "2026-11-29T02:05:12",
+  "gpu": "NVIDIA GB10",
+  "runs": [
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep01/gb10/llama-3.2-1b",
+      "extra": [],
+      "exit": 0,
+      "minutes": 3.9,
+      "finished": "2026-11-29T02:09:13"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep01/gb10/qwen2.5-1.5b",
+      "extra": [],
+      "exit": 0,
+      "minutes": 5.3,
+      "finished": "2026-11-29T02:14:31"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep02/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.0,
+      "finished": "2026-11-29T02:18:33"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep02/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.9,
+      "finished": "2026-11-29T02:23:29"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep03/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.2,
+      "finished": "2026-11-29T02:27:41"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep03/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.3,
+      "finished": "2026-11-29T02:33:01"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep04/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.4,
+      "finished": "2026-11-29T02:37:25"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep04/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.2,
+      "finished": "2026-11-29T02:42:40"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep05/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.2,
+      "finished": "2026-11-29T02:46:51"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep05/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.9,
+      "finished": "2026-11-29T02:51:46"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep06/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.1,
+      "finished": "2026-11-29T02:55:53"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep06/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.2,
+      "finished": "2026-11-29T03:01:03"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep07/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.2,
+      "finished": "2026-11-29T03:05:17"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep07/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.2,
+      "finished": "2026-11-29T03:10:31"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep08/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.3,
+      "finished": "2026-11-29T03:14:47"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep08/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.2,
+      "finished": "2026-11-29T03:20:01"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep09/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.3,
+      "finished": "2026-11-29T03:24:17"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep09/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.2,
+      "finished": "2026-11-29T03:29:30"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep10/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.2,
+      "finished": "2026-11-29T03:33:44"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep10/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.3,
+      "finished": "2026-11-29T03:39:02"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep11/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.2,
+      "finished": "2026-11-29T03:43:12"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep11/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.0,
+      "finished": "2026-11-29T03:48:13"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/rep12/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 4.1,
+      "finished": "2026-11-29T03:52:21"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results/overnight/gb10/20261129-0205/rep12/gb10/qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 5.2,
+      "finished": "2026-11-29T03:57:30"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/variants/ckpt/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 4.4,
+      "finished": "2026-11-29T04:01:56",
+      "variant": "ckpt"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/variants/block64/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none",
+        "--block",
+        "64"
+      ],
+      "exit": 0,
+      "minutes": 4.2,
+      "finished": "2026-11-29T04:06:11",
+      "variant": "block64"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results/overnight/gb10/20261129-0205/variants/math/gb10/llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none",
+        "--sdpa",
+        "math"
+      ],
+      "exit": 0,
+      "minutes": 5.7,
+      "finished": "2026-11-29T04:11:53",
+      "variant": "math"
+    }
+  ],
+  "selftest": "pass"
+}

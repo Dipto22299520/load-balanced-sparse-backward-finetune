@@ -1,0 +1,148 @@
+{
+  "mode": "top_k",
+  "model": "meta-llama/Llama-3.2-1B",
+  "gpu": {
+    "name": "NVIDIA GB10",
+    "sms": 48,
+    "total_mem_gib": 121.63
+  },
+  "batch": 2,
+  "seq_len": 1024,
+  "dtype": "bf16",
+  "grad_ckpt": false,
+  "attn": "sdpa",
+  "sdpa_backend": "math",
+  "density": null,
+  "block": null,
+  "top_k": 4,
+  "lora_r": null,
+  "tag": "",
+  "warmup": 3,
+  "steps": 20,
+  "seed": 0,
+  "versions": {
+    "python": "3.12.3",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": "3.6.0"
+  },
+  "timestamp": "2026-11-29T04:09:17",
+  "step_ms_median": 544.68,
+  "step_ms_all": [
+    545.26,
+    544.12,
+    542.69,
+    544.34,
+    546.05,
+    545.32,
+    542.94,
+    542.98,
+    556.37,
+    562.36,
+    542.95,
+    543.51,
+    545.49,
+    546.85,
+    542.59,
+    542.25,
+    544.9,
+    544.91,
+    553.77,
+    544.47
+  ],
+  "tokens_per_s": 3760.0,
+  "peak_mem_gib": 8.619,
+  "peak_reserved_gib": 10.115,
+  "free_vram_at_start_gib": 35.626,
+  "step_spread": 1.032,
+  "params_total": 1235814400,
+  "params_with_grad": 243286016,
+  "gpu_kernel_ms_per_step": 365.56,
+  "gpu_busy_frac_approx": 0.671,
+  "breakdown_ms_per_step": {
+    "other": 137.72,
+    "memcpy/memset": 1.22,
+    "matmul": 204.09,
+    "optimizer": 22.52
+  },
+  "top_kernels": [
+    {
+      "ms_per_step": 54.732,
+      "name": "void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_nn_align1>(cutlass_80_simt_sgemm_64x64_8x5_nn_align1::Params)",
+      "calls": 60
+    },
+    {
+      "ms_per_step": 46.646,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 195
+    },
+    {
+      "ms_per_step": 37.038,
+      "name": "void (anonymous namespace)::softmax_warp_forward<float, float, float, 10, false, false>(float*, float const*, int, int, ",
+      "calls": 48
+    },
+    {
+      "ms_per_step": 29.44,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_nn_align8>(cutlass_80_tensorop_bf16_s168",
+      "calls": 51
+    },
+    {
+      "ms_per_step": 29.119,
+      "name": "void magma_sgemmEx_kernel<float, float, float, true, false, 6, 4, 6, 3, 4>(int, int, int, Tensor, int, Tensor, int, Tens",
+      "calls": 60
+    },
+    {
+      "ms_per_step": 22.516,
+      "name": "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(anonymous namespace)::FusedOptimizerTenso",
+      "calls": 36
+    },
+    {
+      "ms_per_step": 19.675,
+      "name": "void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, float, at::native::(anonymous namespace)::",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 18.891,
+      "name": "void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, float, at::native::(anonymous namespace)::L",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 17.052,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<float, float, float, at::native::binary_inte",
+      "calls": 84
+    },
+    {
+      "ms_per_step": 14.294,
+      "name": "void (anonymous namespace)::softmax_warp_backward<float, float, float, 10, false, false>(float*, float const*, float con",
+      "calls": 12
+    },
+    {
+      "ms_per_step": 14.071,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 48
+    },
+    {
+      "ms_per_step": 10.698,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16,",
+      "calls": 96
+    },
+    {
+      "ms_per_step": 9.001,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_nt_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 36
+    },
+    {
+      "ms_per_step": 6.318,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::binary_inte",
+      "calls": 174
+    },
+    {
+      "ms_per_step": 5.657,
+      "name": "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nt_align1>(cutlass_80_simt_sgemm_128x32_8x5_nt_align1::Params)",
+      "calls": 12
+    }
+  ]
+}
