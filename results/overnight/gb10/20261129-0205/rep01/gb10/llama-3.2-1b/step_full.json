@@ -1,0 +1,149 @@
+{
+  "mode": "full",
+  "model": "meta-llama/Llama-3.2-1B",
+  "gpu": {
+    "name": "NVIDIA GB10",
+    "sms": 48,
+    "total_mem_gib": 121.63
+  },
+  "batch": 2,
+  "seq_len": 1024,
+  "dtype": "bf16",
+  "grad_ckpt": false,
+  "attn": "sdpa",
+  "sdpa_backend": "flash",
+  "density": null,
+  "block": null,
+  "top_k": null,
+  "lora_r": null,
+  "tag": "",
+  "warmup": 3,
+  "steps": 20,
+  "seed": 0,
+  "versions": {
+    "python": "3.12.3",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": "3.6.0"
+  },
+  "timestamp": "2026-11-29T02:05:55",
+  "step_ms_median": 530.18,
+  "step_ms_all": [
+    537.01,
+    539.53,
+    532.72,
+    529.2,
+    535.04,
+    527.68,
+    536.15,
+    529.39,
+    527.22,
+    524.02,
+    527.09,
+    520.15,
+    536.6,
+    529.33,
+    527.14,
+    526.15,
+    531.63,
+    533.53,
+    536.68,
+    530.97
+  ],
+  "tokens_per_s": 3862.8,
+  "peak_mem_gib": 13.697,
+  "peak_reserved_gib": 13.848,
+  "free_vram_at_start_gib": 33.303,
+  "step_spread": 1.018,
+  "params_total": 1235814400,
+  "params_with_grad": 1235814400,
+  "gpu_kernel_ms_per_step": 470.16,
+  "gpu_busy_frac_approx": 0.887,
+  "breakdown_ms_per_step": {
+    "other": 110.62,
+    "memcpy/memset": 4.98,
+    "matmul": 229.45,
+    "attention": 12.52,
+    "optimizer": 112.59
+  },
+  "top_kernels": [
+    {
+      "ms_per_step": 112.583,
+      "name": "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(anonymous namespace)::FusedOptimizerTenso",
+      "calls": 180
+    },
+    {
+      "ms_per_step": 89.694,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_nn_align8>(cutlass_80_tensorop_bf16_s168",
+      "calls": 195
+    },
+    {
+      "ms_per_step": 48.713,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 195
+    },
+    {
+      "ms_per_step": 47.143,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_nt_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 147
+    },
+    {
+      "ms_per_step": 22.91,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16,",
+      "calls": 243
+    },
+    {
+      "ms_per_step": 19.729,
+      "name": "void at::native::(anonymous namespace)::cunn_SoftMaxBackward<4, float, float, float, at::native::(anonymous namespace)::",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 18.833,
+      "name": "void at::native::(anonymous namespace)::cunn_SoftMaxForward<4, float, float, float, at::native::(anonymous namespace)::L",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 15.463,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_nn_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 144
+    },
+    {
+      "ms_per_step": 15.133,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16",
+      "calls": 48
+    },
+    {
+      "ms_per_step": 14.919,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul> >(i",
+      "calls": 435
+    },
+    {
+      "ms_per_step": 13.452,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<float, float, float, at::native::binary_inte",
+      "calls": 297
+    },
+    {
+      "ms_per_step": 6.804,
+      "name": "void pytorch_flash::flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel<Flash_bwd_kernel_traits<64, 64, 128, 8, 2, 4, 4, true, ",
+      "calls": 48
+    },
+    {
+      "ms_per_step": 6.759,
+      "name": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_nt_align8>(cutlass_80_tensorop_bf16_s168",
+      "calls": 96
+    },
+    {
+      "ms_per_step": 6.03,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul> >(int, at::",
+      "calls": 99
+    },
+    {
+      "ms_per_step": 5.591,
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 1ul> >(int, at::nati",
+      "calls": 6
+    }
+  ]
+}

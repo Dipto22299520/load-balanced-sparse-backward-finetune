@@ -1,0 +1,61 @@
+{
+  "ratios": {
+    "full / dx_only": 1.5517028305249898,
+    "dW + optimizer share of full step": 0.35554670628417395,
+    "lora / dx_only": 1.3885495638947645,
+    "full / lora": 1.1174990586382774,
+    "top_k 4 / full": 0.4454212678623394,
+    "masked 0.01 / full": 0.9530256850101853,
+    "masked 0.05 / full": 0.929301128792636,
+    "masked 0.1 / full": 0.930618308802132
+  },
+  "checks": [
+    {
+      "check": "1. ceiling: full / dx_only >= 1.25",
+      "value": "1.552",
+      "result": "PASS"
+    },
+    {
+      "check": "2. H1: masked-5% step >= 0.9 x full step",
+      "value": "0.929",
+      "result": "PASS"
+    },
+    {
+      "check": "3. H2: throughput at <= 48 tiles < 50% of dense",
+      "value": "mean 35.4% over 1-48 tiles (max 61.2% at 36; 38.3% at exactly 48 = one full wave)",
+      "result": "PASS"
+    }
+  ],
+  "verdict": "GO: all three Phase 0 conditions hold.",
+  "settings_consistent": true,
+  "runs": {
+    "full": {
+      "file": "step_full.json",
+      "step_ms": 652.91
+    },
+    "dx_only": {
+      "file": "step_dx_only.json",
+      "step_ms": 420.77
+    },
+    "lora r=16": {
+      "file": "step_lora.json",
+      "step_ms": 584.26
+    },
+    "top_k 4": {
+      "file": "step_top_k_k4.json",
+      "step_ms": 290.82
+    },
+    "masked 0.01": {
+      "file": "step_masked_d0.01.json",
+      "step_ms": 622.24
+    },
+    "masked 0.05": {
+      "file": "step_masked_d0.05.json",
+      "step_ms": 606.75
+    },
+    "masked 0.1": {
+      "file": "step_masked_d0.1.json",
+      "step_ms": 607.61
+    }
+  }
+}

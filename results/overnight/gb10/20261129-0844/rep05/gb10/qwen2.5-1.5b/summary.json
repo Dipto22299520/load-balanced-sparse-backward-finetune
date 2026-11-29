@@ -1,0 +1,86 @@
+{
+  "ratios": {
+    "full / dx_only": 1.5894984556552434,
+    "dW + optimizer share of full step": 0.37087073193300635,
+    "masked 0.01 / full": 0.9130810277289411,
+    "masked 0.05 / full": 0.9179852564695723,
+    "masked 0.1 / full": 0.9330063847506247,
+    "dense_linears / full": 0.8761142469387126,
+    "masked 0.01 / dense_linears": 1.042194018553398,
+    "masked 0.05 / dense_linears": 1.0477917231424598,
+    "masked 0.1 / dense_linears": 1.0649368938020385,
+    "masked 0.05 / dx_only": 1.4591361474726676
+  },
+  "checks": [
+    {
+      "check": "1. ceiling: full / dx_only >= 1.25",
+      "value": "1.589",
+      "result": "PASS"
+    },
+    {
+      "check": "2. H1: masked-5% step >= 0.9 x full step",
+      "value": "0.918",
+      "result": "PASS"
+    },
+    {
+      "check": "3. H2: throughput at <= 48 tiles < 50% of dense",
+      "value": "mean 34.4% over 1-48 tiles (max 55.7% at 33; 38.6% at exactly 48 = one full wave)",
+      "result": "PASS"
+    }
+  ],
+  "info": [
+    {
+      "check": "1b. ceiling over masked FT: masked-5% / dx_only >= 1.25",
+      "value": "1.459",
+      "result": "pass"
+    },
+    {
+      "check": "2b. H1, same weights trained: masked-5% / dense_linears >= 0.9",
+      "value": "1.048",
+      "result": "pass"
+    },
+    {
+      "check": "info: one launch per weight at density 0.01 (1-8 tiles each)",
+      "value": "10.7% of dense",
+      "result": "-"
+    },
+    {
+      "check": "info: one launch per weight at density 0.05 (1-42 tiles each)",
+      "value": "33.5% of dense",
+      "result": "-"
+    },
+    {
+      "check": "info: one launch per weight at density 0.1 (2-84 tiles each)",
+      "value": "26.6% of dense",
+      "result": "-"
+    }
+  ],
+  "verdict": "GO: all three Phase 0 conditions hold.",
+  "settings_consistent": true,
+  "runs": {
+    "full": {
+      "file": "step_full.json",
+      "step_ms": 648.42
+    },
+    "dense_linears": {
+      "file": "step_dense_linears.json",
+      "step_ms": 568.09
+    },
+    "dx_only": {
+      "file": "step_dx_only.json",
+      "step_ms": 407.94
+    },
+    "masked 0.01": {
+      "file": "step_masked_d0.01.json",
+      "step_ms": 592.06
+    },
+    "masked 0.05": {
+      "file": "step_masked_d0.05.json",
+      "step_ms": 595.24
+    },
+    "masked 0.1": {
+      "file": "step_masked_d0.1.json",
+      "step_ms": 604.98
+    }
+  }
+}

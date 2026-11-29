@@ -1,0 +1,28 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B",
+  "gpu": "NVIDIA GB10",
+  "batch": 2,
+  "seq_len": 1024,
+  "grad_ckpt": false,
+  "tokens": 2048,
+  "sdpa": "auto",
+  "densities": [
+    0.01,
+    0.05,
+    0.1
+  ],
+  "top_k": 4,
+  "lora_r": 16,
+  "block": 128,
+  "steps": 20,
+  "warmup": 3,
+  "wave_reps": 50,
+  "full_ft_attempts": [
+    {
+      "batch": 2,
+      "grad_ckpt": false,
+      "exit": 0
+    }
+  ],
+  "started": "2026-11-29T02:19:21"
+}
