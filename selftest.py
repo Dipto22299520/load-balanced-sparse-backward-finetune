@@ -11,6 +11,8 @@ What the Phase 0 numbers depend on, checked one by one:
      and an optimizer step leaves masked-out weights unchanged
   3. dense_linears trains exactly the tensors masked mode trains, with the same optimizer settings
   3b. sparse_opt (optimizer state only for active tiles) matches masked mode's update bit for bit
+  3c. sparse_dw computes no dense dW, its compact tile gradients match the dense masked dW, and its
+      update matches dense AdamW on those gradients bit for bit
   4. LoRA adapters are bf16 (no fp32 matmuls)
   5. the profiler breakdown is not empty and does not count annotations
   6. using more memory than was free exits with the out-of-memory code
@@ -95,6 +97,7 @@ def test_backward_depth():
         "top_k": 2 * per_layer + 1,       # top layer dX + dW, lm_head dX; nothing below
         "masked": 2 * (n_lin + 1) - 4,    # no lm_head dW, no dX into layer 0's q/k/v (input is frozen)
         "dense_linears": 2 * (n_lin + 1) - 4,   # same tensors as masked, so the same matmuls
+        "sparse_dw": n_lin - 2,           # dX only (as masked); its dW tiles are one bmm per weight
     }
     got = {}
     for mode in expect:
@@ -115,6 +118,10 @@ def test_backward_depth():
     for m in ("full", "dx_only", "masked", "dense_linears"):
         assert extra[m] == L * extra["top_k"], (
             f"{m}: grad-ckpt recompute is {extra[m]} matmuls, expected {L} layers x {extra['top_k']}")
+    # sparse_dw's linears are custom autograd Functions, which save their inputs only after their
+    # forward has run, so the early stop can't skip a layer's last matmul: every linear is recomputed.
+    assert extra["sparse_dw"] == L * per_layer, (
+        f"sparse_dw: grad-ckpt recompute is {extra['sparse_dw']} matmuls, expected {L} layers x {per_layer}")
     return {f"{k[0]}{'+ckpt' if k[1] else ''}": v for k, v in got.items()}
 
 
@@ -227,6 +234,70 @@ def test_sparse_optimizer():
     frac = state / dense_state
     assert abs(frac - a.density) < 0.05, f"optimizer state is {frac:.3f} of dense, expected ~{a.density}"
     return {"weights": len(tiles), "state_vs_dense": round(frac, 3), "active_elements_moved": moved_in}
+
+
+def test_sparse_dw():
+    """sparse_dw: the frozen weights get no gradient (no dense dW), backward runs only the dX
+    matmuls, the compact tile gradients equal masked mode's dense dW on the same tiles (fp32: to
+    rounding; bf16: max relative error < 1e-2, the plan's limit), and TileAdamW on them gives bit for
+    bit what dense AdamW gives on the same gradients scattered into a zero dW."""
+    out = {}
+    for dtype, tol in (("fp32", 1e-5), ("bf16", 1e-2)):
+        masked, _, _ = build(mode="masked", dtype=dtype, block=64)
+        model, a, _ = build(mode="sparse_dw", dtype=dtype, block=64)
+        ids = ids_for(model)
+        masked(input_ids=ids, labels=ids).loss.backward()
+        loss = model(input_ids=ids, labels=ids).loss
+        with CountLinearMatmuls() as c:
+            loss.backward()
+        n_lin = sum(isinstance(x, nn.Linear) for x in ps.decoder_layers(model).modules())
+        assert c.n == n_lin - 2, f"{dtype}: {c.n} dense matmuls in backward, expected {n_lin - 2} (dX only)"
+        worst = 0.0
+        for (W, rows, cols, B), p, (Wm, rm, cm, _) in zip(model._block_tiles, model._tile_params,
+                                                           masked._block_tiles):
+            assert W.grad is None and not W.requires_grad, "a frozen weight got a dense gradient"
+            assert torch.equal(rows, rm) and torch.equal(cols, cm), "sparse_dw picked different tiles"
+            to, ti = W.shape[0] // B, W.shape[1] // B
+            ref = Wm.grad.reshape(to, B, ti, B)[rm, :, cm, :].float()
+            worst = max(worst, ((p.grad.float() - ref).abs().max() / ref.abs().max().clamp_min(1e-12)).item())
+        assert worst < tol, f"{dtype}: tile gradients differ from the dense masked dW by {worst:.2e} (limit {tol})"
+        out[f"max_rel_err_{dtype}"] = float(f"{worst:.2e}")
+
+    # one optimizer step (fp32 model from the loop above is gone; use the bf16 one, as in training)
+    opt = ps.make_optimizer(model, a, DEV)
+    assert isinstance(opt, ps.TileAdamW), f"sparse_dw got {type(opt).__name__}"
+    lr = 1e-2
+    for g in opt.param_groups:
+        g["lr"] = lr
+    refs, masks, init = [], [], []
+    for (W, rows, cols, B), p in zip(model._block_tiles, model._tile_params):
+        to, ti = W.shape[0] // B, W.shape[1] // B
+        m = torch.zeros(to, ti, device=W.device, dtype=torch.bool)
+        m[rows, cols] = True
+        masks.append(m[:, None, :, None].expand(to, B, ti, B).reshape(W.shape))
+        r = W.detach().clone()
+        g = torch.zeros_like(W)
+        g.view(to, B, ti, B)[rows, :, cols, :] = p.grad
+        r.grad = g
+        refs.append(r)
+        init.append(W.detach().clone())
+    ref_opt = torch.optim.AdamW(refs, lr=lr, weight_decay=opt.defaults["weight_decay"],
+                                **({"fused": True} if CUDA else {}))
+    ref_opt.step()
+    opt.step()
+    opt.zero_grad(set_to_none=True)
+    diff = max((W.detach().float() - r.float()).abs().max().item() for (W, *_), r in zip(model._block_tiles, refs))
+    assert diff == 0, f"sparse_dw's update differs from dense AdamW on the same gradients by up to {diff}"
+    moved_out = sum(int(((W.detach() != w0) & ~m).sum()) for (W, *_), w0, m in zip(model._block_tiles, init, masks))
+    moved_in = sum(int(((W.detach() != w0) & m).sum()) for (W, *_), w0, m in zip(model._block_tiles, init, masks))
+    assert moved_out == 0, f"{moved_out} elements outside the active tiles changed"
+    assert moved_in > 0, "no active element changed (the test would pass trivially)"
+    # the next forward must see the updated tiles: the compact parameters and W agree
+    for (W, rows, cols, B), p in zip(model._block_tiles, model._tile_params):
+        to, ti = W.shape[0] // B, W.shape[1] // B
+        assert torch.equal(W.view(to, B, ti, B)[rows, :, cols, :], p.detach()), "W and its tile parameter disagree"
+    out["active_elements_moved"] = moved_in
+    return out
 
 
 def test_lora_bf16():
@@ -359,7 +430,7 @@ def test_attention_backend():
     return {"auto_backend": name, "warning": "only the slow math path works" if name == "math" else None}
 
 
-TESTS = [test_backward_depth, test_masked_gradients, test_matched_baseline, test_sparse_optimizer,
+TESTS = [test_backward_depth, test_masked_gradients, test_matched_baseline, test_sparse_optimizer, test_sparse_dw,
          test_lora_bf16, test_profiler_breakdown, test_spill_check, test_arch_supported, test_report_verdicts,
          test_attention_backend]
 

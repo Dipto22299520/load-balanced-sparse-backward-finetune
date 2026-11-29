@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-run_sparse_opt.py - how much of the masked-FT step does a tile-sparse optimizer recover?
+run_sparse_opt.py - how much of the masked-FT step do a tile-sparse optimizer and a sparse dW recover?
 
   python run_sparse_opt.py                                   # Llama-3.2-1B + Qwen2.5-1.5B, 3 repeats
+  python run_sparse_opt.py --batch 2 1                       # one batch size per model (16 GB cards)
   python run_sparse_opt.py --models tiny --repeats 1 --steps 3   # 1-minute smoke test
 
 Arms, each a separate profile_step.py process at the same batch / seq-len:
@@ -11,6 +12,8 @@ Arms, each a separate profile_step.py process at the same batch / seq-len:
   masked d         today's sparse FT: dense dW, mask hook, dense AdamW over every linear weight
   sparse_opt d     the same tiles and the same update, but AdamW state and update only for the
                    active tiles (TileAdamW) and no mask hook; the dense dW is still computed
+  sparse_dw d      sparse_opt without the dense dW: frozen weights, backward computes dX plus only
+                   the active dW tiles (one batched cuBLAS matmul per weight, no pooling or balancing)
 
 The order of the arms rotates every repeat, so slow drift does not favour one arm.
 Output: <out>/<gpu>/<timestamp>/  (repNN/<model>/step_*.json, run logs, summary.md, summary.json)
@@ -35,10 +38,14 @@ from run_overnight import gpu_name, model_slug  # noqa: E402
 PROFILE = os.path.join(HERE, "profile_step.py")
 
 
-def arms(densities):
-    out = [("dx_only", None), ("dense_linears", None)]
+ALL_ARMS = ["dx_only", "dense_linears", "masked", "sparse_opt", "sparse_dw"]
+TILE_ARMS = ("masked", "sparse_opt", "sparse_dw")
+
+
+def arms(densities, chosen=ALL_ARMS):
+    out = [(a, None) for a in ("dx_only", "dense_linears") if a in chosen]
     for d in densities:
-        out += [("masked", d), ("sparse_opt", d)]
+        out += [(a, d) for a in TILE_ARMS if a in chosen]
     return out
 
 
@@ -66,17 +73,22 @@ def main():
     ap.add_argument("--models", nargs="+", default=["meta-llama/Llama-3.2-1B", "Qwen/Qwen2.5-1.5B"])
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--densities", type=float, nargs="+", default=[0.01, 0.05, 0.10])
-    ap.add_argument("--batch", type=int, default=2)
+    ap.add_argument("--arms", nargs="+", default=ALL_ARMS, choices=ALL_ARMS)
+    ap.add_argument("--batch", type=int, nargs="+", default=[2],
+                    help="batch size, one value for every model or one per model (in --models order)")
     ap.add_argument("--seq-len", type=int, default=1024)
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--out", default=os.path.join("results", "sparse_opt"))
     args = ap.parse_args()
+    if len(args.batch) not in (1, len(args.models)):
+        sys.exit(f"--batch needs 1 value or {len(args.models)} (one per model), got {len(args.batch)}")
+    args.batch_of = {m: args.batch[0] if len(args.batch) == 1 else args.batch[i] for i, m in enumerate(args.models)}
 
     root = os.path.join(args.out, rp.slug(gpu_name()), datetime.now().strftime("%Y%m%d-%H%M"))
     os.makedirs(root, exist_ok=True)
     plan = []
-    A = arms(args.densities)
+    A = arms(args.densities, args.arms)
     for r in range(1, args.repeats + 1):
         for m in args.models:
             k = (r - 1) % len(A)
@@ -92,7 +104,7 @@ def main():
         out = os.path.join(root, f"rep{r:02d}", model_slug(m))
         os.makedirs(out, exist_ok=True)
         cmd = [sys.executable, PROFILE, "step", *(["--tiny"] if m == "tiny" else ["--model", m]),
-               "--mode", mode, "--batch", str(args.batch), "--seq-len", str(args.seq_len),
+               "--mode", mode, "--batch", str(args.batch_of[m]), "--seq-len", str(args.seq_len),
                "--steps", str(args.steps), "--warmup", str(args.warmup), "--out", out]
         if d is not None:
             cmd += ["--density", str(d)]
@@ -125,14 +137,16 @@ def main():
 def summarize(args, results, failed, root):
     L = []
     out = L.append
-    out("# Tile-sparse optimizer (sparse_opt) vs masked FT")
+    out("# Tile-sparse optimizer (sparse_opt) and sparse dW (sparse_dw) vs masked FT")
     out("")
-    out(f"- GPU: **{gpu_name()}** | batch {args.batch} x seq {args.seq_len} | {args.steps} timed steps | "
+    out(f"- GPU: **{gpu_name()}** | seq {args.seq_len} | {args.steps} timed steps | "
         f"{args.repeats} repeats, arm order rotated each repeat")
     out("- `masked`: dense dW, mask hook, dense AdamW over every decoder linear weight (today's sparse FT)")
     out("- `sparse_opt`: same tiles, bit-identical update, but AdamW state and update only for the active "
         "tiles and no mask hook. The dense dW is still computed.")
-    out("- mean ± std across repeats")
+    out("- `sparse_dw`: sparse_opt without the dense dW. Backward computes dX plus only the active dW tiles, "
+        "one batched cuBLAS matmul per weight (no pooling across weights, no load balancing).")
+    out("- mean ± std across repeats; matmul ms is profiled GPU kernel time")
     out("")
     summary = {"models": {}, "failed": failed, "root": root}
     for m in args.models:
@@ -142,16 +156,21 @@ def summarize(args, results, failed, root):
         ms = lambda t: {rep: r["step_ms_median"] for rep, r in runs(t).items()}      # noqa: E731
         if not any(k[0] == m for k in results):
             continue
+        mm_ms = lambda t: {rep: r.get("breakdown_ms_per_step", {}).get("matmul")   # noqa: E731
+                           for rep, r in runs(t).items()}
         out(f"## {m}")
         out("")
-        out("| arm | step ms | optimizer ms | peak GiB |")
-        out("|---|---:|---:|---:|")
+        out(f"batch {args.batch_of[m]} x seq {args.seq_len}")
+        out("")
+        out("| arm | step ms | matmul ms | optimizer ms | peak GiB |")
+        out("|---|---:|---:|---:|---:|")
         msum = {}
-        for mode, d in arms(args.densities):
+        for mode, d in arms(args.densities, args.arms):
             t = tag(mode, d)
             s, o, p = stat(get(t, "step_ms_median")), stat(opt_ms(t)), stat(get(t, "peak_mem_gib"))
-            msum[t] = {"step_ms": s, "optimizer_ms": o, "peak_gib": p}
-            out(f"| {t} | {fmt(s)} | {fmt(o)} | {fmt(p, 2)} |")
+            mmt = stat(list(mm_ms(t).values()))
+            msum[t] = {"step_ms": s, "matmul_ms": mmt, "optimizer_ms": o, "peak_gib": p}
+            out(f"| {t} | {fmt(s)} | {fmt(mmt)} | {fmt(o)} | {fmt(p, 2)} |")
         out("")
         out("| density | sparse_opt / masked | gap recovered | sparse_opt / dx_only | masked / dx_only | "
             "sparse_opt / dense_linears |")
@@ -166,6 +185,19 @@ def summarize(args, results, failed, root):
             row = {"sparse_opt / masked": pair(ms_s, ms_m), "gap recovered": gap,
                    "sparse_opt / dx_only": pair(ms_s, dx), "masked / dx_only": pair(ms_m, dx),
                    "sparse_opt / dense_linears": pair(ms_s, dl)}
+            # sparse_dw, paired the same way
+            ms_w = ms(tag("sparse_dw", d))
+            cw = sorted(set(ms_m) & set(ms_w) & set(dx))
+            row["sparse_dw / masked"] = stat([ms_w[i] / ms_m[i] for i in cw])
+            row["sparse_dw gap recovered"] = stat([(ms_m[i] - ms_w[i]) / (ms_m[i] - dx[i]) for i in cw
+                                                   if ms_m[i] != dx[i]])
+            row["sparse_dw / dx_only"] = stat([ms_w[i] / dx[i] for i in cw])
+            # tile dW kernel time = matmul(sparse_dw) - matmul(dx_only); dense dW = matmul(dense_linears)
+            # - matmul(dx_only). density x dense dW is what a kernel at dense matmul efficiency would take.
+            mw, mx, ml = mm_ms(tag("sparse_dw", d)), mm_ms("dx_only"), mm_ms("dense_linears")
+            ct = [i for i in sorted(set(mw) & set(mx) & set(ml)) if None not in (mw[i], mx[i], ml[i])]
+            row["tile dW ms"] = stat([mw[i] - mx[i] for i in ct])
+            row["ideal tile dW ms"] = stat([d * (ml[i] - mx[i]) for i in ct])
             ratios[d] = row
             out(f"| {d:g} | {fmt(row['sparse_opt / masked'], 3)} | {fmt(gap, pct=True)} | "
                 f"{fmt(row['sparse_opt / dx_only'], 3)} | {fmt(row['masked / dx_only'], 3)} | "
@@ -175,6 +207,21 @@ def summarize(args, results, failed, root):
             "backward could save that the optimizer change alone already saves. sparse_opt / dx_only is what "
             "is left for a sparse W-pass. Ratios are paired within each repeat.")
         out("")
+        if "sparse_dw" in args.arms:
+            out("| density | sparse_dw / masked | gap recovered | sparse_dw / dx_only | tile dW ms | "
+                "ideal tile dW ms |")
+            out("|---:|---:|---:|---:|---:|---:|")
+            for d in args.densities:
+                row = ratios[d]
+                out(f"| {d:g} | {fmt(row['sparse_dw / masked'], 3)} | {fmt(row['sparse_dw gap recovered'], pct=True)} | "
+                    f"{fmt(row['sparse_dw / dx_only'], 3)} | {fmt(row['tile dW ms'], 2)} | "
+                    f"{fmt(row['ideal tile dW ms'], 2)} |")
+            out("")
+            out("sparse_dw / dx_only is what is left after both changes (gathers, the tile optimizer, the tile dW). "
+                "tile dW ms = matmul(sparse_dw) - matmul(dx_only), the batched tile matmuls. ideal tile dW ms = "
+                "density x (matmul(dense_linears) - matmul(dx_only)), the same work at dense matmul efficiency. "
+                "Their difference bounds what pooling and load balancing can still save per step.")
+            out("")
         summary["models"][m] = {"arms": msum, "ratios": {str(k): v for k, v in ratios.items()}}
     if failed:
         out("## Failed runs")

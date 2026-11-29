@@ -10,6 +10,7 @@ active tiles compared with the GPU's SM count.
 | `profile_step.py` | The profiler. Sub-commands: `env`, `step`, `wave`, `report` |
 | `selftest.py` | Correctness checks for the profiler (tiny model, about 15 s) |
 | `run_overnight.py` | Long validation: self-test, then many repeats of the sweep, plus variants |
+| `run_sparse_opt.py` | Next step: how much a tile-sparse optimizer and a sparse dW recover (section 7) |
 | `requirements.txt` | Pinned Python packages (install PyTorch separately, see below) |
 
 ---
@@ -128,13 +129,15 @@ real per-weight tile counts of each masked run.
 ### Self-test and overnight validation
 
 ```bash
-python selftest.py          # 9 correctness checks on a tiny model, about 15 s on a GPU
+python selftest.py          # 11 correctness checks on a tiny model, about 15 s on a GPU
 python run_overnight.py     # self-test, then Phase 0 repeated many times on each model, then variants
 ```
 `selftest.py` checks what the numbers depend on:
 - the exact backward work of every mode, with and without grad-ckpt
 - that masked gradients match the dense gradient on active tiles and are zero elsewhere
 - that `dense_linears` trains exactly the tensors masked mode trains, with the same optimizer settings
+- that `sparse_opt` gives masked mode's update bit for bit
+- that `sparse_dw` computes no dense dW, and that its tile gradients match the dense masked dW
 - that LoRA adapters are bf16
 - that the profiler doesn't double-count
 - spill detection
@@ -204,7 +207,34 @@ nsys profile -o full_ft --trace cuda,nvtx python profile_step.py step --model $M
 Hand runs write to `results/` unless you pass `--out`. If you add `--grad-ckpt` or `--batch 1` to
 one run, add it to all of them.
 
-## 7. Measurement notes
+## 7. After Phase 0: tile optimizer and sparse dW
+
+Phase 0 showed that masked sparse FT costs about 1.45x the dx_only floor. Two more modes split that gap:
+
+| Mode | What changes vs `masked` |
+|---|---|
+| `sparse_opt` | AdamW state and update only for the active tiles (`TileAdamW`), no mask hook. Same update bit for bit. The dense dW is still computed. |
+| `sparse_dw` | `sparse_opt`, plus no dense dW: the weights are frozen, and each linear's backward computes dX densely and only its active dW tiles, as one batched cuBLAS matmul per weight. |
+
+`sparse_dw` is the reference for the sparse W-pass. It has no pooling across weights and no load
+balancing, so the step time it reaches limits what those can still add.
+
+```bash
+python run_sparse_opt.py                 # Llama-3.2-1B + Qwen2.5-1.5B, batch 2, 3 repeats, ~1 h
+python run_sparse_opt.py --batch 2 1     # one batch per model: Qwen2.5-1.5B needs batch 1 on 16 GB
+```
+It runs dx_only, dense_linears, and masked / sparse_opt / sparse_dw at 1, 5 and 10%, with the order
+of the runs rotated every repeat. `summary.md` reports, per density:
+- `sparse_opt / masked` and `sparse_dw / masked`, and how much of the masked to dx_only gap each recovers
+- `sparse_dw / dx_only`: what is left after both changes
+- `tile dW ms` (the measured batched tile matmuls) against `ideal tile dW ms` (density x the dense dW
+  time). Their difference bounds what a pooled, load-balanced W-pass can still save per step.
+
+With `--grad-ckpt`, `sparse_dw` recomputes each layer's last matmul, which the other modes skip.
+Custom autograd functions save their inputs only after their forward has run. Compare `sparse_dw`
+with checkpointing off.
+
+## 8. Measurement notes
 
 These are things the profiler does deliberately. Check them if numbers look odd.
 

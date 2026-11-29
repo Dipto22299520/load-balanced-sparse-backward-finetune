@@ -22,6 +22,12 @@ Modes for `step`:
   masked   today's usual sparse FT: every linear weight gets a dense dW,
            then a random block mask zeroes most of it (expect ~no speedup).
            Also prints a tile census (active tiles per weight vs SM count).
+  sparse_opt
+           masked's tiles and update, but AdamW state and update only for the
+           active tiles. The dense dW is still computed.
+  sparse_dw
+           sparse_opt without the dense dW: frozen weights, and backward computes
+           dX plus only the active dW tiles (one batched matmul per weight).
   dense_linears
            dense FT of exactly the weights masked mode trains (every decoder
            nn.Linear weight; embeddings, LM head, norms and biases frozen).
@@ -43,6 +49,7 @@ Results go to ./results/*.json (and a Chrome trace with --trace).
 """
 
 import argparse
+import functools
 import glob
 import json
 import os
@@ -248,6 +255,9 @@ def probe_sdpa_for_config(cfg, batch, seq_len, dtype):
     return works, {"heads": H, "kv_heads": KV, "head_dim": D, "gqa": KV < H}
 
 
+TILE_MODES = ("masked", "sparse_opt", "sparse_dw")     # modes with a random block mask (density, block)
+
+
 def maskable_linears(model, B):
     """The weights masked mode trains: every decoder nn.Linear whose shape divides into B x B tiles.
     Returns ([(name, module)], [skipped descriptions]). dense_linears trains the same list."""
@@ -353,6 +363,12 @@ def setup_mode(model, args, sms):
         # The dense dW is still computed; it is just never masked or read outside the active tiles.
         info = attach_block_masks(model, args, sms, hook=False)
 
+    elif args.mode == "sparse_dw":
+        # masked mode's tiles, sparse_opt's optimizer, and no dense dW at all: the weights are frozen,
+        # and each linear's backward computes dX densely plus only its active dW tiles (tile_dw).
+        info = attach_block_masks(model, args, sms, hook=False)
+        attach_tile_grads(model)
+
     elif args.mode == "dense_linears":
         # Same trainable tensors as masked (and the same weight decay, see make_optimizer), no mask.
         # Full FT also trains the embeddings, LM head, norms and biases; masked mode freezes them, and
@@ -378,14 +394,70 @@ def setup_mode(model, args, sms):
         if args.mode != "dx_only" and getattr(model, "_require_grads_hook", None) is not None:
             model.disable_input_require_grads()
 
-    total = sum(p.numel() for p in model.parameters())
+    # sparse_dw's compact tile parameters are copies of tiles of W, so they don't add to the total
+    total = sum(p.numel() for n, p in model.named_parameters() if not n.endswith("tile_params"))
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     info["params_total"] = total
     info["params_with_grad"] = trainable
-    if args.mode in ("masked", "sparse_opt"):
+    if args.mode in TILE_MODES:
         active = sum(r["active_per_weight"] * r["n_weights"] for r in info["tile_census"]) * args.block ** 2
         info["params_actually_trained"] = active
     return model, info
+
+
+def tile_dw(x2, gy2, rows, cols, B):
+    """Weight-gradient tiles dW[r, c] = dY[:, rB:(r+1)B]^T . X[:, cB:(c+1)B] for the active tiles
+    only, as a (k, B, B) tensor. The full dW is never formed. x2: (tokens, in), gy2: (tokens, out).
+    One batched cuBLAS matmul per weight (k problems of B x B with K = tokens): the reference for
+    the sparse W-pass kernels, with no pooling across weights and no load balancing."""
+    T = x2.shape[0]
+    xg = x2.reshape(T, -1, B).index_select(1, cols)      # (T, k, B)
+    gg = gy2.reshape(T, -1, B).index_select(1, rows)     # (T, k, B)
+    return torch.bmm(gg.permute(1, 2, 0), xg.permute(1, 0, 2))
+
+
+class TileGradLinear(torch.autograd.Function):
+    """y = x W^T + b with a frozen W. Backward: dX = dY W (dense) and, for the compact `tiles`
+    parameter (k, B, B), the active dW tiles from tile_dw. `tiles` is an input only so that
+    autograd delivers its gradient; the forward reads W, which TileAdamW keeps in sync with it."""
+
+    @staticmethod
+    def forward(ctx, x, weight, tiles, rows, cols, B, bias):
+        ctx.save_for_backward(x, weight, rows, cols)
+        ctx.B = B
+        return nn.functional.linear(x, weight, bias)
+
+    @staticmethod
+    def backward(ctx, gy):
+        x, weight, rows, cols = ctx.saved_tensors
+        gx = gt = None
+        if ctx.needs_input_grad[0]:
+            gx = gy.matmul(weight)
+        if ctx.needs_input_grad[2]:
+            gt = tile_dw(x.reshape(-1, x.shape[-1]), gy.reshape(-1, gy.shape[-1]), rows, cols, ctx.B)
+        return gx, None, gt, None, None, None, None
+
+
+def _tile_grad_forward(mod, x):
+    return TileGradLinear.apply(x, mod.weight, mod.tile_params, mod.tile_rows, mod.tile_cols, mod.tile_B, mod.bias)
+
+
+def attach_tile_grads(model):
+    """sparse_dw: freeze every masked weight and give its module a compact (k, B, B) parameter with
+    the active tiles' current values. The module's forward becomes TileGradLinear, so backward
+    computes only those tiles of dW. model._tile_params lines up with model._block_tiles."""
+    owner = {id(m.weight): m for m in decoder_layers(model).modules() if isinstance(m, nn.Linear)}
+    model._tile_params = []
+    for W, rows, cols, B in model._block_tiles:
+        mod = owner[id(W)]
+        to, ti = W.shape[0] // B, W.shape[1] // B
+        W.requires_grad_(False)
+        with torch.no_grad():
+            p = nn.Parameter(W.view(to, B, ti, B)[rows, :, cols, :].clone())
+        mod.register_parameter("tile_params", p)
+        mod.tile_rows, mod.tile_cols, mod.tile_B = rows, cols, B
+        mod.forward = functools.partial(_tile_grad_forward, mod)
+        model._tile_params.append(p)
 
 
 class TileAdamW:
@@ -396,25 +468,28 @@ class TileAdamW:
     active element gets exactly the update masked mode gives it, and inactive elements never move
     (as in masked mode, where their gradient, moments and weight decay are all zero).
     step(): gather the gradient tiles, run AdamW on the shadows, scatter the shadows into the weights.
-    Optimizer state is k*B*B per weight instead of out*in. The dense dW is still computed by
-    autograd; removing that is the sparse W-pass's job, not this class's."""
+    Optimizer state is k*B*B per weight instead of out*in.
+    sparse_opt: autograd still computes the dense dW, and step() gathers its active tiles.
+    sparse_dw: `shadows` are the compact tile parameters, whose gradients autograd fills directly
+    (TileGradLinear), so there is no dense dW to gather."""
 
-    def __init__(self, tiles, **kw):
-        self.tiles, shadows = [], []
+    def __init__(self, tiles, shadows=None, **kw):
+        self.tiles, made = [], []
         with torch.no_grad():
-            for W, rows, cols, B in tiles:
+            for i, (W, rows, cols, B) in enumerate(tiles):
                 to, ti = W.shape[0] // B, W.shape[1] // B
-                s = W.view(to, B, ti, B)[rows, :, cols, :].clone()     # (k, B, B), a leaf tensor
-                shadows.append(s)
+                s = shadows[i] if shadows is not None else W.view(to, B, ti, B)[rows, :, cols, :].clone()
+                made.append(s)
                 self.tiles.append((W, rows, cols, to, ti, B, s))
-        self.opt = torch.optim.AdamW(shadows, **kw)
+        self.opt = torch.optim.AdamW(made, **kw)
         self.defaults, self.param_groups, self.state = self.opt.defaults, self.opt.param_groups, self.opt.state
 
     @torch.no_grad()
     def step(self):
         for W, rows, cols, to, ti, B, s in self.tiles:
-            s.grad = None if W.grad is None else W.grad.reshape(to, B, ti, B)[rows, :, cols, :]
-            W.grad = None                     # the dense dW is not needed any more
+            if W.grad is not None:            # sparse_opt: gather the tiles from the dense dW
+                s.grad = W.grad.reshape(to, B, ti, B)[rows, :, cols, :]
+                W.grad = None                 # the dense dW is not needed any more
         self.opt.step()
         for W, rows, cols, to, ti, B, s in self.tiles:
             W.view(to, B, ti, B)[rows, :, cols, :] = s
@@ -430,13 +505,15 @@ def make_optimizer(model, args, device):
     params = [p for p in model.parameters() if p.requires_grad]
     if not params:
         return None
-    # masked: decay would move masked-out weights. dense_linears and sparse_opt match masked exactly.
-    wd = 0.0 if args.mode in ("masked", "dense_linears", "sparse_opt") else 0.01
+    # masked: decay would move masked-out weights. dense_linears and the tile modes match masked exactly.
+    wd = 0.0 if args.mode in ("masked", "dense_linears", "sparse_opt", "sparse_dw") else 0.01
     kw = {"lr": 1e-5, "weight_decay": wd}
     if device.type == "cuda":
         kw["fused"] = True
     if args.mode == "sparse_opt":
         return TileAdamW(model._block_tiles, **kw)
+    if args.mode == "sparse_dw":
+        return TileAdamW(model._block_tiles, shadows=model._tile_params, **kw)
     return torch.optim.AdamW(params, **kw)
 
 
@@ -605,7 +682,7 @@ def cmd_step(args):
             prof.step()
 
     os.makedirs(args.out, exist_ok=True)
-    tag = f"{args.mode}" + (f"_d{args.density}" if args.mode in ("masked", "sparse_opt") else "") + \
+    tag = f"{args.mode}" + (f"_d{args.density}" if args.mode in TILE_MODES else "") + \
           (f"_k{args.top_k}" if args.mode == "top_k" else "") + (f"_{args.tag}" if args.tag else "")
     if args.trace:
         prof.export_chrome_trace(os.path.join(args.out, f"trace_{tag}.json"))
@@ -614,8 +691,8 @@ def cmd_step(args):
         "mode": args.mode, "model": "tiny" if args.tiny else args.model, "gpu": info_gpu,
         "batch": args.batch, "seq_len": args.seq_len, "dtype": args.dtype,
         "grad_ckpt": args.grad_ckpt, "attn": args.attn, "sdpa_backend": sdpa,
-        "density": args.density if args.mode in ("masked", "sparse_opt") else None,
-        "block": args.block if args.mode in ("masked", "dense_linears", "sparse_opt") else None,
+        "density": args.density if args.mode in TILE_MODES else None,
+        "block": args.block if args.mode in TILE_MODES + ("dense_linears",) else None,
         "top_k": args.top_k if args.mode == "top_k" else None,
         "lora_r": args.lora_r if args.mode == "lora" else None,
         "tag": args.tag, "warmup": args.warmup, "steps": args.steps, "seed": args.seed,
@@ -662,7 +739,7 @@ def cmd_step(args):
     else:
         print("(CPU run: no GPU kernel breakdown. This was a smoke test.)")
 
-    if args.mode in ("masked", "sparse_opt"):
+    if args.mode in TILE_MODES:
         print(f"\ntile census (block={args.block}, density={args.density}, SMs={sms}):")
         print(f"   {'weight':<10} {'shape':<14} {'tiles':>7} {'active':>7} {'active/SMs':>11}")
         for r in info["tile_census"]:
@@ -920,7 +997,7 @@ def _load_results(d, pattern):
 def _label(r):
     """Run label. Fills density / top_k from the file name for results from older script versions."""
     m, f = r["mode"], r["_file"]
-    if m in ("masked", "sparse_opt") and r.get("density") is None:
+    if m in TILE_MODES and r.get("density") is None:
         mm = re.search(r"_d([0-9.]+?)(?:_|\.json$)", f)
         r["density"] = float(mm.group(1)) if mm else None
     if m == "top_k" and r.get("top_k") is None:
@@ -928,6 +1005,7 @@ def _label(r):
         r["top_k"] = int(mm.group(1)) if mm else None
     base = {"masked": f"masked {r.get('density'):g}" if r.get("density") is not None else "masked",
             "sparse_opt": f"sparse_opt {r.get('density'):g}" if r.get("density") is not None else "sparse_opt",
+            "sparse_dw": f"sparse_dw {r.get('density'):g}" if r.get("density") is not None else "sparse_dw",
             "top_k": f"top_k {r.get('top_k')}", "lora": f"lora r={r.get('lora_r') or 16}"}.get(m, m)
     return base + (f" [{r['tag']}]" if r.get("tag") else "")
 
@@ -1001,7 +1079,8 @@ def cmd_report(args):
 
     # --- step table
     if runs:
-        order = {"full": 0, "dense_linears": 1, "dx_only": 2, "lora": 3, "top_k": 4, "masked": 5, "sparse_opt": 6}
+        order = {"full": 0, "dense_linears": 1, "dx_only": 2, "lora": 3, "top_k": 4, "masked": 5, "sparse_opt": 6,
+                 "sparse_dw": 7}
         rows = sorted(runs.items(), key=lambda kv: (order.get(kv[1]["mode"], 9), kv[1].get("density") or 0,
                                                      kv[1].get("top_k") or 0, kv[0]))
         cats = ["matmul", "attention", "optimizer", "other", "memcpy/memset"]
@@ -1049,15 +1128,16 @@ def cmd_report(args):
             ratios[f"masked {r['density']:g} / dense_linears"] = r["step_ms_median"] / dense["step_ms_median"]
     if m5 and dx:
         ratios["masked 0.05 / dx_only"] = m5["step_ms_median"] / dx["step_ms_median"]
-    # sparse_opt: masked mode with AdamW state and update only for the active tiles
-    for r in sorted((r for r in untagged.values() if r["mode"] == "sparse_opt" and r.get("density") is not None),
-                    key=lambda r: r["density"]):
+    # sparse_opt: masked mode with AdamW state and update only for the active tiles.
+    # sparse_dw: sparse_opt without the dense dW.
+    for r in sorted((r for r in untagged.values() if r["mode"] in ("sparse_opt", "sparse_dw")
+                     and r.get("density") is not None), key=lambda r: (r["mode"], r["density"])):
         same = next((x for x in masked if abs(x["density"] - r["density"]) < 1e-9), None)
         if same:
-            ratios[f"sparse_opt {r['density']:g} / masked {r['density']:g}"] = \
+            ratios[f"{r['mode']} {r['density']:g} / masked {r['density']:g}"] = \
                 r["step_ms_median"] / same["step_ms_median"]
         if dx:
-            ratios[f"sparse_opt {r['density']:g} / dx_only"] = r["step_ms_median"] / dx["step_ms_median"]
+            ratios[f"{r['mode']} {r['density']:g} / dx_only"] = r["step_ms_median"] / dx["step_ms_median"]
     if ratios:
         out("## Ratios")
         out("")
@@ -1247,7 +1327,7 @@ def main():
     s.add_argument("--model", default="meta-llama/Llama-3.2-1B")
     s.add_argument("--tiny", action="store_true", help="random tiny Llama, no download (smoke test)")
     s.add_argument("--mode", default="full", choices=["full", "dx_only", "lora", "top_k", "masked", "dense_linears",
-                                                         "sparse_opt"])
+                                                         "sparse_opt", "sparse_dw"])
     s.add_argument("--batch", type=int, default=2)
     s.add_argument("--seq-len", type=int, default=1024)
     s.add_argument("--dtype", default="bf16", choices=["bf16", "fp32"])
