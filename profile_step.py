@@ -603,17 +603,29 @@ def can_spill_to_host():
     return platform.system() == "Windows" or "microsoft" in platform.release().lower()
 
 
+def spill_limit_frac():
+    """Share of the VRAM free at the start that PyTorch may reserve before a run counts as spilling.
+    Windows keeps a 3% safety margin by default. LBSB_SPILL_MARGIN=1.0 drops it, for runs that fit
+    just under free VRAM (check step_spread and memcpy time to confirm there is no spill)."""
+    if not can_spill_to_host():
+        return 1.0
+    return float(os.environ.get("LBSB_SPILL_MARGIN", "0.97"))
+
+
 def check_spill(device, free_at_start, where):
     """Treat 'used more than the free VRAM' as out of memory: with sysmem fallback the run
     would not crash, it would just get several times slower and the timings would be wrong."""
     if device.type != "cuda":
         return
-    limit = free_at_start * (0.97 if can_spill_to_host() else 1.0)
+    frac = spill_limit_frac()
+    limit = free_at_start * frac
     peak = torch.cuda.max_memory_reserved(device)
     if peak > limit:
         print(f"\nGPU memory reserved by PyTorch peaked at {peak / 2**30:.2f} GiB ({where}), more than the "
-              f"{free_at_start / 2**30:.2f} GiB of VRAM that was free at the start. The driver is spilling "
-              "into system RAM, which makes steps much slower, so this run counts as out of memory.",
+              f"{limit / 2**30:.2f} GiB limit ({frac:.0%} of the {free_at_start / 2**30:.2f} GiB of VRAM "
+              "that was free at the start). The driver may spill into system RAM, which makes steps much "
+              "slower, so this run counts as out of memory. If it only misses the margin, "
+              "LBSB_SPILL_MARGIN=1.0 allows up to all of the free VRAM.",
               file=sys.stderr)
         sys.exit(EXIT_OOM)
 
@@ -703,6 +715,7 @@ def cmd_step(args):
         "peak_mem_gib": round(peak_gib, 3) if peak_gib is not None else None,
         "peak_reserved_gib": round(peak_reserved_gib, 3) if peak_reserved_gib is not None else None,
         "free_vram_at_start_gib": round(free_at_start / 2**30, 3) if free_at_start is not None else None,
+        "spill_limit_frac": spill_limit_frac() if free_at_start is not None else None,
         "step_spread": round(max(times) / step_s, 3),
         **info,
     }
