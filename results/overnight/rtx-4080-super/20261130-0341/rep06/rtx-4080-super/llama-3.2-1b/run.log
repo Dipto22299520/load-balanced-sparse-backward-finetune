@@ -1,0 +1,557 @@
+
+##### run_phase0.py started 2026-11-30T04:17:53
+
+========================================================================
+>>> environment check
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" env --json results\overnight\rtx-4080-super\20261130-0341\rep06\.env_latest.json --model meta-llama/Llama-3.2-1B
+W1130 04:17:50.739000 14372 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+========================================================================
+python 3.12.10 on Windows 11
+torch 2.10.0+cu128 (CUDA 12.8, cuDNN 91002, cuBLAS loaded 12.8.4) | transformers 5.24.1 | peft 0.22.0 | triton None
+GPU 0: NVIDIA GeForce RTX 4080 SUPER | 80 SMs | sm_89 | 16.0 GiB total, 14.7 GiB free | bf16 yes
+   driver 610.88 | utilisation 0% | 48 C | 23.97 W | SM clock 210/3105 MHz
+   other processes on the GPU:
+      pid 2204     [Insufficient Permissions]               [N/A] MiB
+      pid 2308     ShellHost.exe                            [N/A] MiB
+      pid 8284     CrossDeviceResume.exe                    [N/A] MiB
+      pid 7608     explorer.exe                             [N/A] MiB
+      pid 9460     StartMenuExperienceHost.exe              [N/A] MiB
+      pid 9436     SearchHost.exe                           [N/A] MiB
+      pid 8672     LockApp.exe                              [N/A] MiB
+      pid 11456    msedgewebview2.exe                       [N/A] MiB
+      pid 13832    msedge.exe                               [N/A] MiB
+      pid 9636     WidgetBoard.exe                          [N/A] MiB
+      pid 5920     Code.exe                                 [N/A] MiB
+      pid 14748    [Insufficient Permissions]               [N/A] MiB
+      pid 2388     Notepad.exe                              [N/A] MiB
+model meta-llama/Llama-3.2-1B: reachable | 16 layers, hidden 2048, intermediate 8192, vocab 128256
+   attention: 32 heads, 8 kv heads, head_dim 64 (GQA) | SDPA backends that run it: cudnn, math | auto picks: cudnn
+WARNING: triton is not installed. Phase 0 does not need it; the kernels (weeks 4+) will.
+environment OK
+[exit 0, 6 s]
+results folder: results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b
+
+========================================================================
+>>> full FT  (batch 2, seq 1024, grad-ckpt off)
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" step --model meta-llama/Llama-3.2-1B --mode full --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b
+W1130 04:17:56.793000 4552 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights:  17%|#7        | 25/146 [00:00<00:00, 197.69it/s]
+Loading weights:  31%|###       | 45/146 [00:00<00:00, 126.90it/s]
+Loading weights:  40%|####      | 59/146 [00:00<00:00, 126.62it/s]
+Loading weights:  50%|#####     | 73/146 [00:00<00:00, 106.61it/s]
+Loading weights:  60%|######    | 88/146 [00:00<00:00, 106.22it/s]
+Loading weights:  68%|######8   | 100/146 [00:00<00:00, 106.93it/s]
+Loading weights:  79%|#######9  | 116/146 [00:00<00:00, 117.52it/s]
+Loading weights:  88%|########8 | 129/146 [00:01<00:00, 108.38it/s]
+Loading weights: 100%|##########| 146/146 [00:01<00:00, 128.11it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=full  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 1,235,814,400 / 1,235,814,400 (100.00%)
+step time (median of 20): 269.6 ms | tokens/s: 7,596 | peak mem: 13.70 GiB
+GPU kernel time per step: 264.5 ms  (busy ~98%, gaps/launch overhead ~2%)
+   matmul             150.5 ms   56.9%
+   optimizer           57.9 ms   21.9%
+   other               47.2 ms   17.8%
+   attention            8.0 ms    3.0%
+   memcpy/memset        0.9 ms    0.3%
+top kernels:
+      57.92 ms  x180   _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+      38.57 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      31.11 ms  x99    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      27.49 ms  x147   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      21.84 ms  x192   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt
+      17.57 ms  x144   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      10.59 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       7.10 ms  x243   _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloa
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\step_full.json
+[exit 0, 24 s]
+
+setting for every run: batch 2, seq 1024, grad-ckpt off
+
+========================================================================
+>>> dense_linears --block 128
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" step --model meta-llama/Llama-3.2-1B --mode dense_linears --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b --block 128
+W1130 04:18:20.857000 14620 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights:   8%|8         | 12/146 [00:00<00:01, 94.39it/s]
+Loading weights:  18%|#8        | 27/146 [00:00<00:01, 94.41it/s]
+Loading weights:  25%|##5       | 37/146 [00:00<00:01, 75.67it/s]
+Loading weights:  31%|###       | 45/146 [00:00<00:01, 52.98it/s]
+Loading weights:  35%|###4      | 51/146 [00:00<00:01, 49.73it/s]
+Loading weights:  40%|###9      | 58/146 [00:00<00:01, 51.12it/s]
+Loading weights:  44%|####3     | 64/146 [00:01<00:01, 46.76it/s]
+Loading weights:  49%|####9     | 72/146 [00:01<00:01, 49.45it/s]
+Loading weights:  53%|#####3    | 78/146 [00:01<00:01, 47.21it/s]
+Loading weights:  57%|#####6    | 83/146 [00:01<00:01, 43.53it/s]
+Loading weights:  65%|######5   | 95/146 [00:01<00:00, 59.46it/s]
+Loading weights:  70%|######9   | 102/146 [00:01<00:00, 52.50it/s]
+Loading weights: 100%|##########| 146/146 [00:01<00:00, 77.71it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=dense_linears  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 973,078,528 / 1,235,814,400 (78.74%)
+step time (median of 20): 245.7 ms | tokens/s: 8,335 | peak mem: 12.44 GiB
+GPU kernel time per step: 249.5 ms  (busy ~102%, gaps/launch overhead ~0%)
+   matmul             148.7 ms   59.6%
+   optimizer           48.6 ms   19.5%
+   other               43.0 ms   17.2%
+   attention            8.5 ms    3.4%
+   memcpy/memset        0.7 ms    0.3%
+top kernels:
+      48.59 ms  x141   _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+      40.56 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      33.28 ms  x99    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      23.20 ms  x192   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt
+      18.71 ms  x144   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      18.50 ms  x141   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      11.06 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       6.58 ms  x144   _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloa
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\step_dense_linears.json
+[exit 0, 29 s]
+
+========================================================================
+>>> dx_only
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" step --model meta-llama/Llama-3.2-1B --mode dx_only --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b
+W1130 04:18:49.446000 10572 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights:   5%|5         | 8/146 [00:00<00:02, 56.17it/s]
+Loading weights:  10%|9         | 14/146 [00:00<00:02, 44.76it/s]
+Loading weights:  13%|#3        | 19/146 [00:00<00:02, 42.54it/s]
+Loading weights:  16%|#6        | 24/146 [00:00<00:03, 37.90it/s]
+Loading weights:  23%|##3       | 34/146 [00:00<00:02, 49.29it/s]
+Loading weights:  28%|##8       | 41/146 [00:00<00:02, 51.14it/s]
+Loading weights:  34%|###4      | 50/146 [00:00<00:01, 55.07it/s]
+Loading weights:  42%|####1     | 61/146 [00:01<00:01, 59.97it/s]
+Loading weights:  46%|####5     | 67/146 [00:01<00:01, 58.42it/s]
+Loading weights:  50%|#####     | 73/146 [00:01<00:01, 53.21it/s]
+Loading weights:  54%|#####4    | 79/146 [00:01<00:01, 43.60it/s]
+Loading weights:  58%|#####8    | 85/146 [00:01<00:01, 41.76it/s]
+Loading weights: 100%|##########| 146/146 [00:01<00:00, 79.28it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=dx_only  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 0 / 1,235,814,400 (0.00%)
+step time (median of 20): 170.1 ms | tokens/s: 12,040 | peak mem: 8.08 GiB
+GPU kernel time per step: 163.0 ms  (busy ~96%, gaps/launch overhead ~4%)
+   matmul             109.9 ms   67.4%
+   other               43.4 ms   26.6%
+   attention            8.7 ms    5.4%
+   memcpy/memset        0.9 ms    0.6%
+top kernels:
+      41.79 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      33.95 ms  x99    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      19.09 ms  x144   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      11.45 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       6.61 ms  x144   _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloa
+       6.26 ms  x48    cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_28_64x128x64_1x4
+       6.24 ms  x3     _ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2120cunn_SoftMaxBackward
+       4.72 ms  x3     _ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2119cunn_SoftMaxForwardI
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\step_dx_only.json
+[exit 0, 22 s]
+
+========================================================================
+>>> lora --lora-r 16
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" step --model meta-llama/Llama-3.2-1B --mode lora --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b --lora-r 16
+W1130 04:19:11.772000 12780 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights:   5%|4         | 7/146 [00:00<00:04, 33.80it/s]
+Loading weights:   8%|7         | 11/146 [00:00<00:05, 25.30it/s]
+Loading weights:  14%|#4        | 21/146 [00:00<00:04, 26.73it/s]
+Loading weights:  24%|##3       | 35/146 [00:00<00:02, 47.36it/s]
+Loading weights:  29%|##8       | 42/146 [00:01<00:02, 47.84it/s]
+Loading weights:  38%|###7      | 55/146 [00:01<00:01, 64.10it/s]
+Loading weights:  43%|####3     | 63/146 [00:01<00:01, 57.95it/s]
+Loading weights:  48%|####7     | 70/146 [00:01<00:01, 59.06it/s]
+Loading weights: 100%|##########| 146/146 [00:01<00:00, 102.53it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=lora  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 11,272,192 / 1,247,086,592 (0.90%)
+step time (median of 20): 186.3 ms | tokens/s: 10,994 | peak mem: 8.88 GiB
+GPU kernel time per step: 178.6 ms  (busy ~96%, gaps/launch overhead ~4%)
+   matmul             111.8 ms   62.6%
+   other               56.2 ms   31.5%
+   attention            8.1 ms    4.5%
+   optimizer            1.7 ms    1.0%
+   memcpy/memset        0.9 ms    0.5%
+top kernels:
+      38.61 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      31.07 ms  x99    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      17.36 ms  x141   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      10.57 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       9.46 ms  x1086  _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_15CUDAFunctor_addIN3c108BFl
+       7.07 ms  x144   _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloa
+       6.21 ms  x3     _ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2120cunn_SoftMaxBackward
+       5.73 ms  x48    cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_28_64x128x64_1x4
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\step_lora.json
+[exit 0, 24 s]
+
+========================================================================
+>>> top_k --top-k 4
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" step --model meta-llama/Llama-3.2-1B --mode top_k --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b --top-k 4
+W1130 04:19:35.524000 9816 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights:   5%|4         | 7/146 [00:00<00:03, 40.70it/s]
+Loading weights:  12%|#2        | 18/146 [00:00<00:01, 68.87it/s]
+Loading weights:  18%|#7        | 26/146 [00:00<00:01, 66.20it/s]
+Loading weights:  25%|##5       | 37/146 [00:00<00:01, 77.78it/s]
+Loading weights:  32%|###1      | 46/146 [00:00<00:01, 78.97it/s]
+Loading weights:  38%|###7      | 55/146 [00:00<00:01, 72.99it/s]
+Loading weights:  43%|####3     | 63/146 [00:00<00:01, 64.50it/s]
+Loading weights:  48%|####7     | 70/146 [00:01<00:01, 55.40it/s]
+Loading weights:  57%|#####6    | 83/146 [00:01<00:00, 71.05it/s]
+Loading weights:  65%|######5   | 95/146 [00:01<00:00, 80.64it/s]
+Loading weights:  76%|#######6  | 111/146 [00:01<00:00, 98.10it/s]
+Loading weights: 100%|##########| 146/146 [00:01<00:00, 101.32it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=top_k_k4  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 243,286,016 / 1,235,814,400 (19.69%)
+step time (median of 20): 146.0 ms | tokens/s: 14,028 | peak mem: 7.48 GiB
+GPU kernel time per step: 127.4 ms  (busy ~87%, gaps/launch overhead ~13%)
+   matmul              82.7 ms   64.9%
+   other               29.3 ms   23.0%
+   optimizer           11.6 ms    9.1%
+   attention            3.6 ms    2.8%
+   memcpy/memset        0.2 ms    0.2%
+top kernels:
+      39.60 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      15.61 ms  x27    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      11.60 ms  x36    _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+      10.86 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       6.23 ms  x3     _ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2120cunn_SoftMaxBackward
+       5.56 ms  x48    ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt
+       4.76 ms  x3     _ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2119cunn_SoftMaxForwardI
+       4.48 ms  x36    _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\step_top_k_k4.json
+[exit 0, 18 s]
+
+========================================================================
+>>> masked --density 0.01 --block 128
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" step --model meta-llama/Llama-3.2-1B --mode masked --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b --density 0.01 --block 128
+W1130 04:19:53.766000 2868 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights:   4%|4         | 6/146 [00:00<00:03, 41.92it/s]
+Loading weights:   8%|7         | 11/146 [00:00<00:05, 25.79it/s]
+Loading weights:  23%|##2       | 33/146 [00:00<00:01, 79.26it/s]
+Loading weights:  30%|###       | 44/146 [00:00<00:01, 81.74it/s]
+Loading weights:  37%|###6      | 54/146 [00:00<00:01, 77.59it/s]
+Loading weights:  44%|####3     | 64/146 [00:00<00:01, 75.06it/s]
+Loading weights:  50%|#####     | 73/146 [00:01<00:01, 62.09it/s]
+Loading weights:  60%|#####9    | 87/146 [00:01<00:00, 72.34it/s]
+Loading weights:  65%|######5   | 95/146 [00:01<00:00, 55.30it/s]
+Loading weights:  76%|#######6  | 111/146 [00:01<00:00, 69.68it/s]
+Loading weights:  82%|########1 | 119/146 [00:01<00:00, 68.02it/s]
+Loading weights:  93%|#########3| 136/146 [00:01<00:00, 87.79it/s]
+Loading weights: 100%|##########| 146/146 [00:01<00:00, 76.60it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=masked_d0.01  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 973,078,528 / 1,235,814,400 (78.74%)
+params actually trained (unmasked): 9,961,472 (0.81%)
+step time (median of 20): 248.1 ms | tokens/s: 8,255 | peak mem: 12.44 GiB
+GPU kernel time per step: 246.0 ms  (busy ~99%, gaps/launch overhead ~1%)
+   matmul             141.9 ms   57.7%
+   other               49.3 ms   20.0%
+   optimizer           45.9 ms   18.6%
+   attention            8.1 ms    3.3%
+   memcpy/memset        0.8 ms    0.3%
+top kernels:
+      45.86 ms  x141   _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+      39.27 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      31.47 ms  x99    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      21.93 ms  x192   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt
+      17.68 ms  x144   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      17.49 ms  x141   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      10.77 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       7.45 ms  x915   _ZN2at6native18elementwise_kernelILi128ELi4EZNS0_22gpu_kernel_impl_nocastINS0_13
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.01, SMs=80):
+   weight     shape            tiles  active  active/SMs
+   q_proj     2048x2048          256       3        0.04
+   k_proj     512x2048            64       1        0.01
+   v_proj     512x2048            64       1        0.01
+   o_proj     2048x2048          256       3        0.04
+   gate_proj  8192x2048         1024      10        0.12
+   up_proj    8192x2048         1024      10        0.12
+   down_proj  2048x8192         1024      10        0.12
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\step_masked_d0.01.json
+[exit 0, 28 s]
+
+========================================================================
+>>> masked --density 0.05 --block 128
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" step --model meta-llama/Llama-3.2-1B --mode masked --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b --density 0.05 --block 128
+W1130 04:20:22.208000 12948 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights:   3%|2         | 4/146 [00:00<00:03, 36.18it/s]
+Loading weights:   7%|6         | 10/146 [00:00<00:04, 30.96it/s]
+Loading weights:  10%|9         | 14/146 [00:00<00:04, 29.75it/s]
+Loading weights:  12%|#2        | 18/146 [00:00<00:05, 24.09it/s]
+Loading weights:  14%|#4        | 21/146 [00:00<00:05, 23.95it/s]
+Loading weights:  16%|#6        | 24/146 [00:00<00:05, 21.55it/s]
+Loading weights:  21%|##        | 30/146 [00:01<00:04, 27.54it/s]
+Loading weights:  31%|###       | 45/146 [00:01<00:02, 48.83it/s]
+Loading weights:  34%|###4      | 50/146 [00:01<00:02, 43.42it/s]
+Loading weights:  68%|######7   | 99/146 [00:01<00:00, 138.39it/s]
+Loading weights:  79%|#######9  | 116/146 [00:01<00:00, 91.85it/s]
+Loading weights: 100%|##########| 146/146 [00:02<00:00, 72.98it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=masked_d0.05  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 973,078,528 / 1,235,814,400 (78.74%)
+params actually trained (unmasked): 48,496,640 (3.92%)
+step time (median of 20): 251.9 ms | tokens/s: 8,129 | peak mem: 12.44 GiB
+GPU kernel time per step: 252.6 ms  (busy ~100%, gaps/launch overhead ~0%)
+   matmul             145.7 ms   57.7%
+   other               49.5 ms   19.6%
+   optimizer           48.2 ms   19.1%
+   attention            8.3 ms    3.3%
+   memcpy/memset        0.8 ms    0.3%
+top kernels:
+      48.21 ms  x141   _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+      39.98 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      32.30 ms  x99    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      22.69 ms  x192   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt
+      18.29 ms  x144   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      18.09 ms  x141   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      10.98 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       7.52 ms  x915   _ZN2at6native18elementwise_kernelILi128ELi4EZNS0_22gpu_kernel_impl_nocastINS0_13
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.05, SMs=80):
+   weight     shape            tiles  active  active/SMs
+   q_proj     2048x2048          256      13        0.16
+   k_proj     512x2048            64       3        0.04
+   v_proj     512x2048            64       3        0.04
+   o_proj     2048x2048          256      13        0.16
+   gate_proj  8192x2048         1024      51        0.64
+   up_proj    8192x2048         1024      51        0.64
+   down_proj  2048x8192         1024      51        0.64
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\step_masked_d0.05.json
+[exit 0, 29 s]
+
+========================================================================
+>>> masked --density 0.1 --block 128
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" step --model meta-llama/Llama-3.2-1B --mode masked --batch 2 --seq-len 1024 --steps 20 --warmup 3 --sdpa auto --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b --density 0.1 --block 128
+W1130 04:20:51.494000 10224 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]
+Loading weights:   8%|8         | 12/146 [00:00<00:01, 84.06it/s]
+Loading weights:  14%|#4        | 21/146 [00:00<00:01, 71.72it/s]
+Loading weights:  20%|#9        | 29/146 [00:00<00:01, 61.55it/s]
+Loading weights:  25%|##4       | 36/146 [00:00<00:02, 45.17it/s]
+Loading weights:  28%|##8       | 41/146 [00:00<00:02, 43.53it/s]
+Loading weights:  32%|###1      | 46/146 [00:00<00:02, 39.52it/s]
+Loading weights:  35%|###4      | 51/146 [00:01<00:02, 39.56it/s]
+Loading weights:  40%|###9      | 58/146 [00:01<00:02, 42.52it/s]
+Loading weights:  49%|####8     | 71/146 [00:01<00:01, 50.52it/s]
+Loading weights:  52%|#####2    | 76/146 [00:01<00:02, 27.00it/s]
+Loading weights: 100%|##########| 146/146 [00:01<00:00, 74.84it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=masked_d0.1  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 973,078,528 / 1,235,814,400 (78.74%)
+params actually trained (unmasked): 96,993,280 (7.85%)
+step time (median of 20): 248.0 ms | tokens/s: 8,259 | peak mem: 12.44 GiB
+GPU kernel time per step: 243.8 ms  (busy ~98%, gaps/launch overhead ~2%)
+   matmul             140.0 ms   57.4%
+   other               49.3 ms   20.2%
+   optimizer           45.7 ms   18.7%
+   attention            8.0 ms    3.3%
+   memcpy/memset        0.8 ms    0.3%
+top kernels:
+      45.65 ms  x141   _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+      38.52 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      31.03 ms  x99    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      21.77 ms  x192   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt
+      17.53 ms  x144   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      17.35 ms  x141   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      10.56 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       7.42 ms  x915   _ZN2at6native18elementwise_kernelILi128ELi4EZNS0_22gpu_kernel_impl_nocastINS0_13
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.1, SMs=80):
+   weight     shape            tiles  active  active/SMs
+   q_proj     2048x2048          256      26        0.33
+   k_proj     512x2048            64       6        0.07
+   v_proj     512x2048            64       6        0.07
+   o_proj     2048x2048          256      26        0.33
+   gate_proj  8192x2048         1024     102        1.27
+   up_proj    8192x2048         1024     102        1.27
+   down_proj  2048x8192         1024     102        1.27
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\step_masked_d0.1.json
+[exit 0, 24 s]
+
+========================================================================
+>>> wave sweep (M = 2048 tokens)
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" wave --tokens 2048 --block 128 --reps 50 --out results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b
+
+========================================================================
+GPU NVIDIA GeForce RTX 4080 SUPER | SMs=80 | tokens M=2048 | tile=128
+dense reference dW 8192x2048: 0.688 ms, 99.9 TFLOP/s
+ tiles  tiles/SM        ms   TFLOP/s  % of dense
+     1     0.013    0.0282      2.38        2.4%
+     2     0.025    0.0276      4.87        4.9%
+     4      0.05    0.0339      7.92        7.9%
+     8       0.1    0.0254     21.12       21.1%
+    16       0.2    0.0317     33.83       33.9%
+    32       0.4    0.0408     52.59       52.6%
+    80       1.0    0.0662     81.11       81.2%
+    81     1.012    0.0888     61.23       61.3%
+   160       2.0    0.1552     69.18       69.2%
+   161     2.013    0.1588     68.03       68.1%
+   240       3.0    0.2466     65.32       65.4%
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\wave_M2048_B128.json (plot tflops vs active_tiles; look for steps at multiples of 80)
+[exit 0, 4 s]
+
+========================================================================
+>>> report
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\profile_step.py" report --dir results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b
+# Phase 0 report
+
+- GPU: **NVIDIA GeForce RTX 4080 SUPER** (80 SMs)
+- model: `meta-llama/Llama-3.2-1B` | batch 2 x seq 1024 (2048 tokens) | bf16 | grad-ckpt off
+- torch 2.10.0+cu128 (CUDA 12.8, cuBLAS 12.8.4), transformers 5.24.1, peft 0.22.0
+- attention: SDPA backend `cudnn`
+- results folder: `results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b`
+
+## Step time
+
+| run | step ms | tokens/s | peak GiB | vs full | GPU busy | matmul | attention | optimizer | other | memcpy/memset |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| full | 269.6 | 7,596 | 13.70 | 1.00 | 98% | 150.5 | 8.0 | 57.9 | 47.2 | 0.9 |
+| dense_linears | 245.7 | 8,335 | 12.44 | 0.91 | 101% | 148.7 | 8.5 | 48.6 | 43.0 | 0.7 |
+| dx_only | 170.1 | 12,040 | 8.09 | 0.63 | 96% | 109.9 | 8.7 | n/a | 43.4 | 0.9 |
+| lora r=16 | 186.3 | 10,994 | 8.88 | 0.69 | 96% | 111.8 | 8.1 | 1.7 | 56.2 | 0.9 |
+| top_k 4 | 146.0 | 14,028 | 7.48 | 0.54 | 87% | 82.7 | 3.6 | 11.6 | 29.3 | 0.2 |
+| masked 0.01 | 248.1 | 8,255 | 12.44 | 0.92 | 99% | 141.9 | 8.1 | 45.9 | 49.3 | 0.8 |
+| masked 0.05 | 251.9 | 8,129 | 12.44 | 0.93 | 100% | 145.7 | 8.3 | 48.2 | 49.5 | 0.8 |
+| masked 0.1 | 248.0 | 8,258 | 12.44 | 0.92 | 98% | 140.0 | 8.0 | 45.7 | 49.3 | 0.8 |
+
+Breakdown columns are GPU kernel ms per step (profiled). 'GPU busy' is approximate.
+
+## Ratios
+
+| ratio | value |
+|---|---:|
+| full / dx_only | 1.585 |
+| dW + optimizer share of full step | 0.369 |
+| lora / dx_only | 1.095 |
+| full / lora | 1.447 |
+| top_k 4 / full | 0.542 |
+| masked 0.01 / full | 0.920 |
+| masked 0.05 / full | 0.934 |
+| masked 0.1 / full | 0.920 |
+| dense_linears / full | 0.911 |
+| masked 0.01 / dense_linears | 1.010 |
+| masked 0.05 / dense_linears | 1.025 |
+| masked 0.1 / dense_linears | 1.009 |
+| masked 0.05 / dx_only | 1.481 |
+
+## Wave sweep (M = 2048 tokens, tile 128, 80 SMs)
+
+Dense reference dW 8192x2048: 0.688 ms, 99.9 TFLOP/s.
+
+| active tiles | tiles / SM | ms | TFLOP/s | % of dense |
+|---:|---:|---:|---:|---:|
+| 1 | 0.013 | 0.0282 | 2.38 | 2.4% |
+| 2 | 0.025 | 0.0276 | 4.87 | 4.9% |
+| 4 | 0.05 | 0.0339 | 7.92 | 7.9% |
+| 8 | 0.1 | 0.0254 | 21.12 | 21.1% |
+| 16 | 0.2 | 0.0317 | 33.83 | 33.9% |
+| 32 | 0.4 | 0.0408 | 52.59 | 52.6% |
+| 40 | 0.5 | 0.0512 | 52.4 | 52.4% |
+| 80 | 1.0 | 0.0662 | 81.11 | 81.2% |
+| 81 | 1.012 | 0.0888 | 61.23 | 61.3% |
+| 160 | 2.0 | 0.1552 | 69.18 | 69.2% |
+| 240 | 3.0 | 0.2466 | 65.32 | 65.4% |
+
+## Tile census (128x128 tiles, 80 SMs)
+
+Active tiles per weight matrix at each density, and that count as a fraction of the SM count.
+
+| weight | shape | tiles | active @ 0.01 | active @ 0.05 | active @ 0.1 |
+|---|---|---:|---:|---:|---:|
+| q_proj | 2048x2048 | 256 | 3 (0.04x SMs) | 13 (0.16x SMs) | 26 (0.33x SMs) |
+| k_proj | 512x2048 | 64 | 1 (0.01x SMs) | 3 (0.04x SMs) | 6 (0.07x SMs) |
+| v_proj | 512x2048 | 64 | 1 (0.01x SMs) | 3 (0.04x SMs) | 6 (0.07x SMs) |
+| o_proj | 2048x2048 | 256 | 3 (0.04x SMs) | 13 (0.16x SMs) | 26 (0.33x SMs) |
+| gate_proj | 8192x2048 | 1024 | 10 (0.12x SMs) | 51 (0.64x SMs) | 102 (1.27x SMs) |
+| up_proj | 8192x2048 | 1024 | 10 (0.12x SMs) | 51 (0.64x SMs) | 102 (1.27x SMs) |
+| down_proj | 2048x8192 | 1024 | 10 (0.12x SMs) | 51 (0.64x SMs) | 102 (1.27x SMs) |
+
+## Go / no-go (plan, section 5)
+
+| check | value | result |
+|---|---|---|
+| 1. ceiling: full / dx_only >= 1.25 | 1.585 | **PASS** |
+| 2. H1: masked-5% step >= 0.9 x full step | 0.934 | **PASS** |
+| 3. H2: throughput at <= 80 tiles < 50% of dense | mean 48.5% over 1-80 tiles (max 81.2% at 80; 81.2% at exactly 80 = one full wave) | **PASS** |
+| 1b. ceiling over masked FT: masked-5% / dx_only >= 1.25 | 1.481 | pass |
+| 2b. H1, same weights trained: masked-5% / dense_linears >= 0.9 | 1.025 | pass |
+| info: one launch per weight at density 0.01 (1-10 tiles each) | 12.6% of dense | - |
+| info: one launch per weight at density 0.05 (3-51 tiles each) | 38.3% of dense | - |
+| info: one launch per weight at density 0.1 (6-102 tiles each) | 61.6% of dense | - |
+
+**Verdict: GO: all three Phase 0 conditions hold.**
+
+Rows without bold results do not change the verdict. 1b and 2b: `dense_linears` is dense FT of exactly the weights masked mode trains (every decoder nn.Linear weight).
+
+The wave sweep uses cuBLAS on contiguous slices, so it is an optimistic stand-in for the naive one-block-per-tile kernel in H2.
+
+
+saved results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b\summary.md and summary.json
+[exit 0, 1 s]
+
+========================================================================
+>>> done
+setting: batch 2, seq 1024, grad-ckpt off
+results: results\overnight\rtx-4080-super\20261130-0341\rep06\rtx-4080-super\llama-3.2-1b

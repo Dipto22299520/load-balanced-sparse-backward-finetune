@@ -1,0 +1,5 @@
+W1130 04:45:31.501000 9688 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+Loading weights:   0%|          | 0/338 [00:00<?, ?it/s]Loading weights:   3%|2         | 10/338 [00:00<00:03, 90.67it/s]Loading weights:   9%|8         | 29/338 [00:00<00:02, 118.49it/s]Loading weights:  13%|#3        | 44/338 [00:00<00:02, 106.50it/s]Loading weights:  17%|#6        | 56/338 [00:00<00:02, 102.29it/s]Loading weights:  38%|###7      | 128/338 [00:00<00:00, 274.42it/s]Loading weights:  47%|####6     | 158/338 [00:01<00:01, 138.65it/s]Loading weights:  53%|#####3    | 180/338 [00:01<00:01, 132.17it/s]Loading weights:  59%|#####8    | 199/338 [00:01<00:01, 120.21it/s]Loading weights:  66%|######6   | 224/338 [00:01<00:00, 132.75it/s]Loading weights: 100%|##########| 338/338 [00:01<00:00, 194.23it/s]
+attention: SDPA backend 'cudnn' (auto)
+
+GPU memory reserved by PyTorch peaked at 14.52 GiB (warm-up), more than the 14.71 GiB of VRAM that was free at the start. The driver is spilling into system RAM, which makes steps much slower, so this run counts as out of memory.

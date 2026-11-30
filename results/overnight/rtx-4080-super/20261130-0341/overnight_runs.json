@@ -1,0 +1,158 @@
+{
+  "started": "2026-11-30T03:41:13",
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "runs": [
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep01\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [],
+      "exit": 0,
+      "minutes": 2.6,
+      "finished": "2026-11-30T03:44:02"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep01\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [],
+      "exit": 0,
+      "minutes": 3.7,
+      "finished": "2026-11-30T03:47:43"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep02\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 2.2,
+      "finished": "2026-11-30T03:49:56"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep02\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "1",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 3.5,
+      "finished": "2026-11-30T03:53:27"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep03\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 2.9,
+      "finished": "2026-11-30T03:56:24"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep03\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "1",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 4.2,
+      "finished": "2026-11-30T04:00:37"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep04\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 2.9,
+      "finished": "2026-11-30T04:03:31"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep04\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "1",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 5.3,
+      "finished": "2026-11-30T04:08:49"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep05\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 3.5,
+      "finished": "2026-11-30T04:12:20"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep05\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "1",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 5.5,
+      "finished": "2026-11-30T04:17:47"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep06\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 3.5,
+      "finished": "2026-11-30T04:21:17"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\overnight\\rtx-4080-super\\20261130-0341\\rep06\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "1",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 5.4,
+      "finished": "2026-11-30T04:26:40"
+    }
+  ],
+  "selftest": "pass"
+}

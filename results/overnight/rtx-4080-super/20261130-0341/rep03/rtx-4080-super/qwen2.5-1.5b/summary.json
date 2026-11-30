@@ -1,0 +1,97 @@
+{
+  "ratios": {
+    "full / dx_only": 2.487979393245564,
+    "dW + optimizer share of full step": 0.5980674105602208,
+    "lora / dx_only": 1.8314253005151688,
+    "full / lora": 1.3584935146116581,
+    "top_k 4 / full": 0.24120556769814797,
+    "masked 0.01 / full": 0.6971586333831818,
+    "masked 0.05 / full": 0.7090072472103992,
+    "masked 0.1 / full": 0.7023352122397332,
+    "dense_linears / full": 0.6896123317611872,
+    "masked 0.01 / dense_linears": 1.0109428171081603,
+    "masked 0.05 / dense_linears": 1.0281243744578634,
+    "masked 0.1 / dense_linears": 1.01844932274638,
+    "masked 0.05 / dx_only": 1.7639954207212367
+  },
+  "checks": [
+    {
+      "check": "1. ceiling: full / dx_only >= 1.25",
+      "value": "2.488",
+      "result": "PASS"
+    },
+    {
+      "check": "2. H1: masked-5% step >= 0.9 x full step",
+      "value": "0.709",
+      "result": "FAIL"
+    },
+    {
+      "check": "3. H2: throughput at <= 80 tiles < 50% of dense",
+      "value": "mean 38.5% over 1-80 tiles (max 67.5% at 80; 67.5% at exactly 80 = one full wave)",
+      "result": "PASS"
+    }
+  ],
+  "info": [
+    {
+      "check": "1b. ceiling over masked FT: masked-5% / dx_only >= 1.25",
+      "value": "1.764",
+      "result": "pass"
+    },
+    {
+      "check": "2b. H1, same weights trained: masked-5% / dense_linears >= 0.9",
+      "value": "1.028",
+      "result": "pass"
+    },
+    {
+      "check": "info: one launch per weight at density 0.01 (1-8 tiles each)",
+      "value": "5.8% of dense",
+      "result": "-"
+    },
+    {
+      "check": "info: one launch per weight at density 0.05 (1-42 tiles each)",
+      "value": "22.6% of dense",
+      "result": "-"
+    },
+    {
+      "check": "info: one launch per weight at density 0.1 (2-84 tiles each)",
+      "value": "33.3% of dense",
+      "result": "-"
+    }
+  ],
+  "verdict": "HOLD: not every go condition holds. Look at the failing checks before moving on.",
+  "settings_consistent": true,
+  "runs": {
+    "full": {
+      "file": "step_full.json",
+      "step_ms": 434.65
+    },
+    "dense_linears": {
+      "file": "step_dense_linears.json",
+      "step_ms": 299.74
+    },
+    "dx_only": {
+      "file": "step_dx_only.json",
+      "step_ms": 174.7
+    },
+    "lora r=16": {
+      "file": "step_lora.json",
+      "step_ms": 319.95
+    },
+    "top_k 4": {
+      "file": "step_top_k_k4.json",
+      "step_ms": 104.84
+    },
+    "masked 0.01": {
+      "file": "step_masked_d0.01.json",
+      "step_ms": 303.02
+    },
+    "masked 0.05": {
+      "file": "step_masked_d0.05.json",
+      "step_ms": 308.17
+    },
+    "masked 0.1": {
+      "file": "step_masked_d0.1.json",
+      "step_ms": 305.27
+    }
+  }
+}

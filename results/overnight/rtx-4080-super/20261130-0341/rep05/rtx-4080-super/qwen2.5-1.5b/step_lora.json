@@ -1,0 +1,151 @@
+{
+  "mode": "lora",
+  "model": "Qwen/Qwen2.5-1.5B",
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 4080 SUPER",
+    "sms": 80,
+    "total_mem_gib": 15.99
+  },
+  "batch": 1,
+  "seq_len": 1024,
+  "dtype": "bf16",
+  "grad_ckpt": true,
+  "attn": "sdpa",
+  "sdpa_backend": "cudnn",
+  "density": null,
+  "block": null,
+  "top_k": null,
+  "lora_r": 16,
+  "tag": "",
+  "warmup": 3,
+  "steps": 20,
+  "seed": 0,
+  "versions": {
+    "python": "3.12.10",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "cublas": "12.8.4",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": null
+  },
+  "timestamp": "2026-11-30T04:14:51",
+  "step_ms_median": 616.44,
+  "step_ms_all": [
+    565.98,
+    605.54,
+    595.2,
+    615.73,
+    610.49,
+    596.19,
+    622.03,
+    600.99,
+    614.01,
+    623.03,
+    624.98,
+    625.81,
+    609.13,
+    639.43,
+    818.34,
+    582.52,
+    623.79,
+    639.51,
+    617.16,
+    652.67
+  ],
+  "tokens_per_s": 1661.1,
+  "peak_mem_gib": 5.116,
+  "peak_reserved_gib": 6.168,
+  "free_vram_at_start_gib": 14.71,
+  "step_spread": 1.328,
+  "lora_adapter_dtype": "torch.bfloat16",
+  "params_total": 1562179072,
+  "params_with_grad": 18464768,
+  "gpu_kernel_ms_per_step": 449.32,
+  "gpu_busy_frac_approx": 0.729,
+  "breakdown_ms_per_step": {
+    "other": 93.6,
+    "memcpy/memset": 0.94,
+    "matmul": 322.18,
+    "attention": 23.11,
+    "optimizer": 9.49
+  },
+  "top_kernels": [
+    {
+      "ms_per_step": 103.312,
+      "name": "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_tn",
+      "calls": 504
+    },
+    {
+      "ms_per_step": 56.442,
+      "name": "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn",
+      "calls": 495
+    },
+    {
+      "ms_per_step": 53.033,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8EEvNT_6ParamsE",
+      "calls": 168
+    },
+    {
+      "ms_per_step": 26.201,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_nn_align8EEvNT_6ParamsE",
+      "calls": 84
+    },
+    {
+      "ms_per_step": 16.227,
+      "name": "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_15CUDAFunctor_addIN3c108BFloat16EEESt5arrayIPcLy3EEEEviT0_T1_",
+      "calls": 2502
+    },
+    {
+      "ms_per_step": 14.709,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8EEvNT_6ParamsE",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 14.047,
+      "name": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 12.866,
+      "name": "cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_26_64x64x128_1x4x1_kernel0_0",
+      "calls": 84
+    },
+    {
+      "ms_per_step": 9.926,
+      "name": "cudnn_generated_fort_native_sdpa_sm80_flash_fprop_wmma_f16_knob_3_64x64x128_4x1x1_kernel0_0",
+      "calls": 168
+    },
+    {
+      "ms_per_step": 9.847,
+      "name": "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloat16ES4_S4_NS0_15binary_internal10MulFunc",
+      "calls": 336
+    },
+    {
+      "ms_per_step": 9.841,
+      "name": "ampere_bf16_s1688gemm_bf16_128x128_ldg8_relu_f2f_stages_32x1_tn",
+      "calls": 168
+    },
+    {
+      "ms_per_step": 9.476,
+      "name": "_ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tensor_apply_kernelINS1_32FusedOptimizerTenso",
+      "calls": 33
+    },
+    {
+      "ms_per_step": 8.83,
+      "name": "_ZN7cutlass7Kernel2I67cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_32x1_tn_align8EEvNT_6ParamsE",
+      "calls": 756
+    },
+    {
+      "ms_per_step": 8.438,
+      "name": "_ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2120cunn_SoftMaxBackwardILi4EfffNS1_26LogSoftMaxBackwardEpilogue",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 8.332,
+      "name": "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13AUnaryFunctorIN3c108BFloat16ES4_S4_NS0_15binary_internal10MulFunc",
+      "calls": 1680
+    }
+  ]
+}

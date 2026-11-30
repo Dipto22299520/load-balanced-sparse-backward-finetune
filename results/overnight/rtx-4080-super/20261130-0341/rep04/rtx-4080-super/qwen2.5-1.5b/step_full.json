@@ -1,0 +1,150 @@
+{
+  "mode": "full",
+  "model": "Qwen/Qwen2.5-1.5B",
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 4080 SUPER",
+    "sms": 80,
+    "total_mem_gib": 15.99
+  },
+  "batch": 1,
+  "seq_len": 1024,
+  "dtype": "bf16",
+  "grad_ckpt": true,
+  "attn": "sdpa",
+  "sdpa_backend": "cudnn",
+  "density": null,
+  "block": null,
+  "top_k": null,
+  "lora_r": null,
+  "tag": "",
+  "warmup": 3,
+  "steps": 20,
+  "seed": 0,
+  "versions": {
+    "python": "3.12.10",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "cublas": "12.8.4",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": null
+  },
+  "timestamp": "2026-11-30T04:03:56",
+  "step_ms_median": 325.5,
+  "step_ms_all": [
+    335.27,
+    326.55,
+    323.89,
+    321.13,
+    319.12,
+    314.15,
+    310.3,
+    310.71,
+    325.68,
+    325.68,
+    318.25,
+    315.51,
+    519.27,
+    372.46,
+    366.95,
+    334.24,
+    328.51,
+    336.98,
+    325.32,
+    318.65
+  ],
+  "tokens_per_s": 3145.9,
+  "peak_mem_gib": 12.684,
+  "peak_reserved_gib": 13.922,
+  "free_vram_at_start_gib": 14.71,
+  "step_spread": 1.595,
+  "params_total": 1543714304,
+  "params_with_grad": 1543714304,
+  "gpu_kernel_ms_per_step": 378.06,
+  "gpu_busy_frac_approx": 1.161,
+  "breakdown_ms_per_step": {
+    "other": 43.78,
+    "memcpy/memset": 0.79,
+    "matmul": 192.39,
+    "attention": 12.71,
+    "optimizer": 128.39
+  },
+  "top_kernels": [
+    {
+      "ms_per_step": 128.379,
+      "name": "_ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tensor_apply_kernelINS1_32FusedOptimizerTenso",
+      "calls": 225
+    },
+    {
+      "ms_per_step": 55.048,
+      "name": "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_tn",
+      "calls": 504
+    },
+    {
+      "ms_per_step": 52.08,
+      "name": "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt",
+      "calls": 423
+    },
+    {
+      "ms_per_step": 31.946,
+      "name": "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn",
+      "calls": 504
+    },
+    {
+      "ms_per_step": 14.734,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_nn_align8EEvNT_6ParamsE",
+      "calls": 84
+    },
+    {
+      "ms_per_step": 14.011,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8EEvNT_6ParamsE",
+      "calls": 84
+    },
+    {
+      "ms_per_step": 7.826,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8EEvNT_6ParamsE",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 7.789,
+      "name": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 7.198,
+      "name": "cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_26_64x64x128_1x4x1_kernel0_0",
+      "calls": 84
+    },
+    {
+      "ms_per_step": 5.678,
+      "name": "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloat16ES4_S4_NS0_15binary_internal10MulFunc",
+      "calls": 507
+    },
+    {
+      "ms_per_step": 5.321,
+      "name": "cudnn_generated_fort_native_sdpa_sm80_flash_fprop_wmma_f16_knob_3_64x64x128_4x1x1_kernel0_0",
+      "calls": 168
+    },
+    {
+      "ms_per_step": 5.272,
+      "name": "ampere_bf16_s1688gemm_bf16_128x128_ldg8_relu_f2f_stages_32x1_tn",
+      "calls": 168
+    },
+    {
+      "ms_per_step": 3.806,
+      "name": "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_15CUDAFunctor_addIN3c108BFloat16EEESt5arrayIPcLy3EEEEviT0_T1_",
+      "calls": 843
+    },
+    {
+      "ms_per_step": 3.765,
+      "name": "_ZN2at6native18elementwise_kernelILi128ELi4EZNS0_22gpu_kernel_impl_nocastINS0_13BinaryFunctorIN3c108BFloat16ES5_S5_NS0_1",
+      "calls": 1518
+    },
+    {
+      "ms_per_step": 3.735,
+      "name": "_ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2120cunn_SoftMaxBackwardILi4EfffNS1_26LogSoftMaxBackwardEpilogue",
+      "calls": 3
+    }
+  ]
+}
