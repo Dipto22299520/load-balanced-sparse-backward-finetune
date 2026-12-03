@@ -11,6 +11,7 @@ active tiles compared with the GPU's SM count.
 | `selftest.py` | Correctness checks for the profiler (tiny model, about 15 s) |
 | `run_overnight.py` | Long validation: self-test, then many repeats of the sweep, plus variants |
 | `run_sparse_opt.py` | Next step: how much a tile-sparse optimizer and a sparse dW recover (section 7) |
+| `run_night.py` | An unattended night (7 h): every study above in priority order, then drift rounds (section 7) |
 | `requirements.txt` | Pinned Python packages (install PyTorch separately, see below) |
 
 ---
@@ -260,6 +261,18 @@ The matmul columns read pre-gathered tiles, so they time the kernels alone. The 
 ideal / measured. If pooling alone reaches close to 100%, balancing needs no custom kernel. The
 remaining cost is then the gathers, which a kernel that reads tiles in place avoids. Each variant is
 checked against the dense dW before it is timed.
+
+**A whole night in one command.** `run_night.py` queues the studies in priority order, each job in its
+own process, and keeps going when one fails:
+1. the self-test, and `tilebench` on both models at several token counts and tile sizes
+2. the sparse study with full FT and LoRA at 0.5-20% density
+3. a clean Qwen rerun, more Phase 0 repeats, 64x64 tiles, other batch / seq-len splits, and Qwen2.5-3B
+
+After that, "core" rounds repeat until the budget (default 7 h) is used up, to show drift and noise
+over the night. Windows is kept awake, and nvidia-smi logs clocks, temperature, power and the
+processes on the GPU. Everything lands in `results/night/<gpu>/<time>/`; read `night_summary.md`
+first. `--dry-run` prints the plan with time estimates, and `--smoke` checks the driver on the tiny
+model in about 2 minutes. Ctrl+C stops it and keeps what has finished.
 
 ## 8. Measurement notes
 

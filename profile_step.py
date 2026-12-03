@@ -900,6 +900,13 @@ def cmd_tilebench(args):
                 ts.append((time.perf_counter() - t0) * 1e3)
         return statistics.median(ts)
 
+    if cuda:
+        need = L * sum(o + i for _, o, i in shapes) * T * 2
+        free = torch.cuda.mem_get_info(device)[0]
+        if need > 0.85 * free:
+            print(f"tilebench: X and dY for {L} layers at {T} tokens need {need / 2**30:.1f} GiB, "
+                  f"{free / 2**30:.1f} GiB free. Use fewer --tokens.", file=sys.stderr)
+            sys.exit(EXIT_OOM)
     torch.manual_seed(args.seed)
     gen = torch.Generator().manual_seed(args.seed)
     xs = [[torch.randn(T, i, device=device, dtype=dtype) for _, o, i in shapes] for _ in range(L)]
@@ -926,6 +933,17 @@ def cmd_tilebench(args):
                 idx = torch.randperm(to * ti, generator=gen)[:k].to(device)
                 tiles.append((l, w, idx // ti, idx % ti, k))
         K = sum(t[4] for t in tiles)
+        if cuda:
+            # Check before allocating: on Windows an allocation past free VRAM can spill silently into
+            # system RAM instead of failing, and every timing after it would be wrong.
+            torch.cuda.empty_cache()
+            need = (2 * K * B * T + K * B * B) * 2           # A, X and the pooled output, bf16
+            free = torch.cuda.mem_get_info(device)[0]
+            if need > 0.85 * free:
+                msg = f"needs {need / 2**30:.1f} GiB for the gathered tiles, {free / 2**30:.1f} GiB free"
+                print(f"density {d:g}: {msg}, skipped")
+                rows.append({"density": d, "active_tiles": K, "skipped": msg})
+                continue
         try:
             A = torch.empty(K, B, T, device=device, dtype=dtype)       # dY tiles, transposed
             X = torch.empty(K, T, B, device=device, dtype=dtype)

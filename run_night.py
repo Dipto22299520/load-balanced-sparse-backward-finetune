@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""
+run_night.py - an unattended night of measurements (default: no new job starts after 7 h).
+
+  python run_night.py                 # the full plan on the real models
+  python run_night.py --hours 9       # a longer budget (more core rounds at the end)
+  python run_night.py --dry-run       # print the plan and the estimated times, run nothing
+  python run_night.py --smoke         # 2-minute check of the driver on the tiny model
+
+Jobs run one after another in priority order, each as its own process. A job that fails is logged
+and the night goes on. After the main plan, "core" rounds (a tilebench and the paired 5% comparison
+on Llama-3.2-1B) repeat until the time budget is used up, which gives a drift / noise series.
+While it runs, Windows is kept awake. nvidia-smi logs clocks, temperature, power and utilization
+every 30 s (gpu_log.csv) and the compute processes on the GPU every 60 s (gpu_apps.csv), to explain
+noisy runs. Ctrl+C stops it cleanly: everything finished so far is kept and summarized.
+
+Output: results/night/<gpu>/<timestamp>/
+  night_summary.md   read this first: every job's exit code and summary, the core series, GPU log
+  night.log          the full console output
+  night_runs.json    job list with exit codes and times
+  <job>/             each job's own results
+"""
+
+import argparse
+import csv
+import glob
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import run_phase0 as rp  # noqa: E402  (slug, Runner)
+from run_overnight import gpu_name, keep_awake  # noqa: E402
+
+PY = sys.executable
+PROFILE = os.path.join(HERE, "profile_step.py")
+SPARSE = os.path.join(HERE, "run_sparse_opt.py")
+OVERNIGHT = os.path.join(HERE, "run_overnight.py")
+SELFTEST = os.path.join(HERE, "selftest.py")
+
+LLAMA, QWEN, QWEN3B = "meta-llama/Llama-3.2-1B", "Qwen/Qwen2.5-1.5B", "Qwen/Qwen2.5-3B"
+WIDE = ["0.005", "0.01", "0.02", "0.05", "0.1", "0.2"]
+PAIR_ARMS = ["dx_only", "dense_linears", "lora", "masked", "sparse_opt", "sparse_dw"]
+# Runs that fit just under the free VRAM on a 16 GB Windows card (README, "Out of memory").
+SPILL_OK = {"LBSB_SPILL_MARGIN": "1.0"}
+
+
+class Job:
+    def __init__(self, name, args, minutes, kind, env=None, core=False, what=""):
+        self.name, self.args, self.minutes, self.kind = name, args, minutes, kind
+        self.env, self.core, self.what = env or {}, core, what
+
+
+def tilebench(name, model, tokens, block=128, densities=WIDE, minutes=2, core=False):
+    src = ["--tiny"] if model == "tiny" else ["--model", model]
+    return Job(name, [PY, PROFILE, "tilebench", *src, "--tokens", str(tokens), "--block", str(block),
+                      "--densities", *densities], minutes, "tilebench", core=core,
+               what=f"tilebench {model.split('/')[-1]} M={tokens} B={block}")
+
+
+def sparse(name, model, batch, repeats, minutes, extra=(), env=None, core=False, what=""):
+    return Job(name, [PY, SPARSE, "--models", model, "--batch", str(batch), "--repeats", str(repeats), *extra],
+               minutes, "sparse", env=env, core=core, what=what)
+
+
+def plan(smoke):
+    """(main jobs in priority order, core(i) -> the jobs of core round i)."""
+    if smoke:
+        main = [Job("selftest", [PY, SELFTEST], 1, "selftest", what="self-test"),
+                tilebench("tilebench_tiny", "tiny", 128, 64, ["0.1", "0.25"], minutes=1),
+                sparse("sparse_tiny", "tiny", 2, 1, 1, ["--steps", "2", "--warmup", "1", "--densities", "0.25",
+                                                      "--arms", "dx_only", "lora", "masked", "sparse_dw"],
+                       what="sparse study, tiny")]
+
+        def core(i):
+            return [tilebench(f"core{i:02d}_tilebench", "tiny", 128, 64, ["0.25"], minutes=1, core=True),
+                    sparse(f"core{i:02d}_pair", "tiny", 2, 1, 1, ["--steps", "2", "--warmup", "1", "--densities",
+                                                                  "0.05", "--arms", *PAIR_ARMS], core=True,
+                           what="paired 5% comparison, tiny")]
+        return main, core
+
+    def tb_round(tag):
+        return [tilebench(f"{tag}_llama_M2048_B128", LLAMA, 2048),
+                tilebench(f"{tag}_llama_M2048_B64", LLAMA, 2048, 64),
+                tilebench(f"{tag}_llama_M1024_B128", LLAMA, 1024),
+                tilebench(f"{tag}_llama_M4096_B128", LLAMA, 4096),
+                tilebench(f"{tag}_qwen_M1024_B128", QWEN, 1024),
+                tilebench(f"{tag}_qwen_M1024_B64", QWEN, 1024, 64)]
+
+    main = [
+        Job("selftest", [PY, SELFTEST], 1, "selftest", what="self-test (12 checks)"),
+        *tb_round("tb1"),
+        sparse("llama_wide", LLAMA, 2, 10, 70,
+               ["--densities", *WIDE, "--arms", "dx_only", "dense_linears", "full", *PAIR_ARMS[2:]],
+               what="Llama, 6 densities 0.5-20%, with full FT and LoRA, 10 repeats"),
+        sparse("qwen_clean", QWEN, 1, 10, 45, ["--arms", *PAIR_ARMS], env=SPILL_OK,
+               what="Qwen-1.5B batch 1, clean rerun with LoRA, 10 repeats"),
+        Job("phase0_llama", [PY, OVERNIGHT, "--models", LLAMA, "--repeats", "6", "--variants", "ckpt", "block64",
+                             "--skip-selftest"], 25, "overnight",
+            what="Phase 0 Llama, 6 more repeats (check 3 was 49.1%) + ckpt and block64 variants"),
+        Job("phase0_qwen", [PY, OVERNIGHT, "--models", QWEN, "--repeats", "4", "--variants", "none",
+                            "--skip-selftest"], 22, "overnight", env=SPILL_OK,
+            what="Phase 0 Qwen-1.5B, rerun with the spill margin off"),
+        sparse("llama_block64", LLAMA, 2, 6, 20, ["--block", "64"], what="Llama, 64x64 tiles"),
+        sparse("llama_b4_seq512", LLAMA, 4, 6, 12, ["--seq-len", "512", "--densities", "0.05", "--arms", *PAIR_ARMS],
+               what="Llama, batch 4 x seq 512 (same tokens, shorter sequences)"),
+        sparse("llama_b1_seq2048", LLAMA, 1, 6, 12, ["--seq-len", "2048", "--densities", "0.05", "--arms", *PAIR_ARMS],
+               what="Llama, batch 1 x seq 2048 (same tokens, longer sequences)"),
+        sparse("qwen3b", QWEN3B, 1, 5, 35, ["--arms", "dx_only", "lora", "sparse_opt", "sparse_dw"], env=SPILL_OK,
+               what="Qwen-3B (6 GB download): does sparse_dw fit where the dense dW does not?"),
+        *tb_round("tb2"),
+    ]
+
+    def core(i):
+        return [tilebench(f"core{i:02d}_tilebench_llama", LLAMA, 2048, densities=["0.01", "0.05", "0.1"],
+                          minutes=1, core=True),
+                sparse(f"core{i:02d}_pair_llama", LLAMA, 2, 2, 5, ["--densities", "0.05", "--arms", *PAIR_ARMS],
+                       core=True, what="Llama 5% paired comparison (drift check)")]
+    return main, core
+
+
+# ------------------------------------------------------------------------------------------------
+# GPU monitor
+# ------------------------------------------------------------------------------------------------
+
+GPU_FIELDS = ["timestamp", "clocks.sm", "clocks.mem", "temperature.gpu", "power.draw", "utilization.gpu",
+              "memory.used", "clocks_event_reasons.active"]
+
+
+def start_gpu_monitor(root):
+    """Two background nvidia-smi loggers. Fields the driver doesn't know are dropped first."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return []
+    fields = list(GPU_FIELDS)
+    for f in list(fields):
+        try:
+            ok = subprocess.run([exe, f"--query-gpu={f}", "--format=csv,noheader"], capture_output=True,
+                                timeout=30).returncode == 0
+        except Exception:
+            ok = False
+        if not ok:
+            fields.remove(f)
+    procs = []
+    for name, args in (("gpu_log.csv", [f"--query-gpu={','.join(fields)}", "-l", "30"]),
+                       ("gpu_apps.csv", ["--query-compute-apps=timestamp,pid,process_name,used_memory", "-l", "60"])):
+        fh = open(os.path.join(root, name), "w")
+        procs.append((subprocess.Popen([exe, *args, "--format=csv"], stdout=fh, stderr=subprocess.DEVNULL), fh))
+    return procs
+
+
+def stop_gpu_monitor(procs):
+    for p, fh in procs:
+        try:
+            p.terminate()
+            p.wait(timeout=10)
+        except Exception:
+            pass
+        fh.close()
+
+
+def gpu_section(root):
+    L = ["## GPU over the night", ""]
+    path = os.path.join(root, "gpu_log.csv")
+    rows = []
+    if os.path.exists(path):
+        with open(path, newline="") as f:
+            rows = list(csv.reader(f))
+    if len(rows) < 2:
+        return L + ["no nvidia-smi log", ""]
+    head = [h.strip() for h in rows[0]]
+    num = lambda s: float(re.sub(r"[^0-9.]", "", s)) if re.search(r"[0-9]", s) else None  # noqa: E731
+    L += [f"{len(rows) - 1} samples, every 30 s", "", "| field | min | median | max |", "|---|---:|---:|---:|"]
+    for j, h in enumerate(head):
+        if h == "timestamp" or "reasons" in h:
+            continue
+        vals = [num(r[j]) for r in rows[1:] if len(r) > j and num(r[j]) is not None]
+        if vals:
+            L.append(f"| {h} | {min(vals):g} | {statistics.median(vals):g} | {max(vals):g} |")
+    rj = next((j for j, h in enumerate(head) if "reasons" in h), None)
+    if rj is not None:
+        reasons = {}
+        for r in rows[1:]:
+            if len(r) > rj:
+                reasons[r[rj].strip()] = reasons.get(r[rj].strip(), 0) + 1
+        L += ["", "clock event reasons (bitmask, count of samples): "
+              + ", ".join(f"{k} x{v}" for k, v in sorted(reasons.items()))]
+    apps = os.path.join(root, "gpu_apps.csv")
+    if os.path.exists(apps):
+        names = {}
+        with open(apps, newline="") as f:
+            for r in list(csv.reader(f))[1:]:
+                if len(r) >= 3:
+                    n = os.path.basename(r[2].strip().replace("\\", "/"))
+                    names[n] = names.get(n, 0) + 1
+        L += ["", "compute processes seen on the GPU (samples): "
+              + (", ".join(f"{k} x{v}" for k, v in sorted(names.items())) or "none")]
+    return L + [""]
+
+
+# ------------------------------------------------------------------------------------------------
+# summary
+# ------------------------------------------------------------------------------------------------
+
+def demote(md):
+    return "\n".join(("##" + ln) if ln.startswith("#") else ln for ln in md.splitlines())
+
+
+def tilebench_table(jd):
+    L = []
+    for p in sorted(glob.glob(os.path.join(jd, "tilebench_*.json"))):
+        r = json.load(open(p))
+        dense = next((x["dense_ms"] for x in r["rows"] if "dense_ms" in x), None)
+        L += [f"{r['gpu']} | {r['model']} | tokens {r['tokens']} | tile {r['block']} | dense dW "
+              + (f"{dense:.2f} ms" if dense else "n/a"), "",
+              "| density | tiles | ideal ms | per-weight | pooled/layer | pooled/all | gathers ms | sparse_dw ms |",
+              "|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        for x in r["rows"]:
+            if "skipped" in x:
+                L.append(f"| {x['density']:g} | {x['active_tiles']} | skipped: {x['skipped']} | | | | | |")
+                continue
+            e = lambda k: f"{x[k]:.2f} ({100 * x['ideal_ms'] / x[k]:.0f}%)"   # noqa: E731,B023
+            L.append(f"| {x['density']:g} | {x['active_tiles']} | {x['ideal_ms']:.2f} | {e('per_weight_ms')} | "
+                     f"{e('pooled_layer_ms')} | {e('pooled_all_ms')} | {x['gathers_ms']:.2f} | {x['sparse_dw_ms']:.2f} |")
+        L.append("")
+    return "\n".join(L) if L else "no tilebench result"
+
+
+def job_summary(e):
+    jd = e["dir"]
+    if e["kind"] == "selftest":
+        f = os.path.join(jd, "selftest.json")
+        if not os.path.exists(f):
+            return "no selftest.json"
+        s = json.load(open(f))
+        res = s["results"]
+        bad = [k for k, v in res.items() if v["status"] == "FAIL"]
+        return f"{sum(v['status'] == 'PASS' for v in res.values())} passed, " \
+               f"{sum(v['status'] == 'SKIP' for v in res.values())} skipped, {len(bad)} failed" + \
+               (f": {', '.join(bad)}" if bad else "")
+    if e["kind"] == "tilebench":
+        return tilebench_table(jd)
+    name = "summary.md" if e["kind"] == "sparse" else "overnight_summary.md"
+    found = sorted(glob.glob(os.path.join(jd, "*", "*", name)))
+    return demote(open(found[-1], encoding="utf-8").read()) if found else f"no {name}"
+
+
+def core_series(entries):
+    rounds = {}
+    for e in entries:
+        m = re.match(r"core(\d+)_", e["name"])
+        if not m:
+            continue
+        r = rounds.setdefault(int(m.group(1)), {"time": e["started"][11:16]})
+        if e["kind"] == "tilebench":
+            for p in glob.glob(os.path.join(e["dir"], "tilebench_*.json")):
+                x = next((x for x in json.load(open(p))["rows"] if abs(x["density"] - 0.05) < 1e-9
+                          and "skipped" not in x), None)
+                if x:
+                    r["per-weight eff"] = x["ideal_ms"] / x["per_weight_ms"]
+                    r["pooled/all eff"] = x["ideal_ms"] / x["pooled_all_ms"]
+        else:
+            for p in glob.glob(os.path.join(e["dir"], "*", "*", "summary.json")):
+                s = json.load(open(p))
+                for mod in s.get("models", {}).values():
+                    rat = mod.get("ratios", {}).get("0.05", {})
+                    for k in ("sparse_dw / masked", "sparse_dw / dx_only", "sparse_dw / lora"):
+                        if rat.get(k):
+                            r[k] = rat[k]["mean"]
+                    dx = mod.get("arms", {}).get("dx_only", {}).get("step_ms")
+                    if dx:
+                        r["dx_only ms"] = dx["mean"]
+    if not rounds:
+        return []
+    keys = ["dx_only ms", "sparse_dw / masked", "sparse_dw / dx_only", "sparse_dw / lora", "per-weight eff",
+            "pooled/all eff"]
+    L = ["## Core rounds (Llama-3.2-1B, density 0.05): drift and noise over the night", "",
+         "| round | start | " + " | ".join(keys) + " |", "|---:|---|" + "---:|" * len(keys)]
+    for i, r in sorted(rounds.items()):
+        L.append(f"| {i} | {r['time']} | " + " | ".join(
+            (f"{r[k]:.1f}" if k == "dx_only ms" else f"{r[k]:.3f}") if k in r else "n/a" for k in keys) + " |")
+    L.append("| **mean ± std** | | " + " | ".join(
+        (lambda v: f"{statistics.mean(v):.3f} ± {statistics.stdev(v):.3f}" if len(v) > 1 else "n/a")(
+            [r[k] for r in rounds.values() if k in r]) for k in keys) + " |")
+    return L + ["", "eff = ideal / measured tile dW time (tilebench). Ratios are means of each round's 2 repeats.", ""]
+
+
+def write_summary(root, log, hours, t0, stopped):
+    L = ["# Night run", "",
+         f"- GPU: **{log['gpu']}** | started {log['started']} | ran {(time.time() - t0) / 3600:.1f} h "
+         f"of a {hours} h budget" + (f" | **{stopped}**" if stopped else ""),
+         f"- jobs: {len(log['jobs'])} run, {sum(e['exit'] != 0 for e in log['jobs'])} with a non-zero exit"
+         + (f"; not started: {', '.join(log['not_started'])}" if log.get("not_started") else ""), "",
+         "| job | what | exit | minutes |", "|---|---|---:|---:|"]
+    for e in log["jobs"]:
+        if not e["core"]:
+            L.append(f"| {e['name']} | {e['what']} | {e['exit']} | {e['minutes']} |")
+    n_core = sum(e["core"] for e in log["jobs"])
+    if n_core:
+        L.append(f"| core rounds | {n_core} jobs | {sum(e['exit'] != 0 for e in log['jobs'] if e['core'])} failed "
+                 f"| {sum(e['minutes'] for e in log['jobs'] if e['core']):.0f} |")
+    L.append("")
+    L += core_series(log["jobs"])
+    L += gpu_section(root)
+    for e in log["jobs"]:
+        if e["core"]:
+            continue
+        L += [f"## {e['name']}", "", f"{e['what']} | exit {e['exit']} | {e['minutes']} min | `{e['dir']}`", ""]
+        try:
+            L += [job_summary(e), ""]
+        except Exception as ex:                     # a broken result must not lose the summary
+            L += [f"(could not read the result: {type(ex).__name__}: {ex})", ""]
+    with open(os.path.join(root, "night_summary.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(L) + "\n")
+    with open(os.path.join(root, "night_runs.json"), "w") as f:
+        json.dump(log, f, indent=2)
+
+
+# ------------------------------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--hours", type=float, default=None, help="no new job starts after this long (default 7)")
+    ap.add_argument("--dry-run", action="store_true", help="print the plan and estimated times only")
+    ap.add_argument("--smoke", action="store_true", help="tiny model, a couple of minutes: checks the driver")
+    ap.add_argument("--no-core", action="store_true", help="stop after the main plan")
+    ap.add_argument("--out", default=os.path.join("results", "night"))
+    args = ap.parse_args()
+    hours = args.hours if args.hours is not None else (0.02 if args.smoke else 7.0)
+    main_jobs, core = plan(args.smoke)
+
+    if args.dry_run:
+        t = 0
+        print(f"main plan (estimates from the 4080 Super; no new job starts after {hours} h):")
+        for j in main_jobs:
+            t += j.minutes
+            print(f"  {t / 60:5.1f} h  {j.name:<24} ~{j.minutes:>3} min  {j.what}")
+        per = sum(j.minutes for j in core(1))
+        left = max(0.0, hours * 60 - t)
+        print(f"then core rounds of ~{per} min until the budget: about {int(left // per)} rounds")
+        return
+
+    gname = gpu_name()
+    root = os.path.join(args.out, rp.slug(gname), datetime.now().strftime("%Y%m%d-%H%M%S"))
+    os.makedirs(root, exist_ok=True)
+    run = rp.Runner()
+    run.set_log(os.path.join(root, "night.log"))
+    awake = keep_awake()
+    mon = start_gpu_monitor(root)
+    t0, deadline = time.time(), time.time() + hours * 3600
+    log = {"started": datetime.now().isoformat(timespec="seconds"), "gpu": gname, "hours": hours, "jobs": [],
+           "not_started": []}
+    run.note(f"night run on {gname} -> {root} | budget {hours} h | keep-awake {'on' if awake else 'n/a'} | "
+             f"GPU monitor {'on' if mon else 'off (no nvidia-smi)'}")
+    stopped, fails_in_a_row = None, 0
+
+    def do(job):
+        nonlocal fails_in_a_row
+        jd = os.path.join(root, job.name)
+        os.makedirs(jd, exist_ok=True)
+        cmd = list(job.args) + (["--json", os.path.join(jd, "selftest.json")] if job.kind == "selftest"
+                                else ["--out", jd])
+        run.note(f"{job.name}: {job.what}  ({(time.time() - t0) / 3600:.2f} h of {hours} h)")
+        saved = {k: os.environ.get(k) for k in job.env}
+        os.environ.update(job.env)
+        started, s = datetime.now().isoformat(timespec="seconds"), time.time()
+        try:
+            rc = run(cmd)
+        except KeyboardInterrupt:
+            raise
+        except Exception as ex:               # one broken job must not end the night
+            run.write(f"\nthe driver hit {type(ex).__name__}: {ex} while running {job.name}; going on\n")
+            rc = -1
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        log["jobs"].append({"name": job.name, "what": job.what, "kind": job.kind, "core": job.core, "exit": rc,
+                            "minutes": round((time.time() - s) / 60, 1), "started": started, "dir": jd,
+                            "env": job.env})
+        fails_in_a_row = fails_in_a_row + 1 if rc != 0 else 0
+        write_summary(root, log, hours, t0, None)
+
+    try:
+        for job in main_jobs:
+            if time.time() > deadline:
+                log["not_started"].append(job.name)
+                continue
+            do(job)
+            if fails_in_a_row >= 4:
+                stopped = "stopped: 4 jobs in a row failed (see night.log)"
+                break
+        i = 1
+        while not stopped and not args.no_core and time.time() < deadline:
+            for job in core(i):
+                if time.time() > deadline:
+                    break
+                do(job)
+            if fails_in_a_row >= 4:
+                stopped = "stopped: 4 jobs in a row failed (see night.log)"
+            i += 1
+        if not stopped and time.time() > deadline:
+            stopped = "time budget used up"
+    except KeyboardInterrupt:
+        stopped = "stopped with Ctrl+C"
+    finally:
+        stop_gpu_monitor(mon)
+        write_summary(root, log, hours, t0, stopped)
+        run.note(f"night run finished ({stopped or 'plan complete'}). Read {os.path.join(root, 'night_summary.md')}")
+
+
+if __name__ == "__main__":
+    main()

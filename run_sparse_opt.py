@@ -38,12 +38,14 @@ from run_overnight import gpu_name, model_slug  # noqa: E402
 PROFILE = os.path.join(HERE, "profile_step.py")
 
 
-ALL_ARMS = ["dx_only", "dense_linears", "masked", "sparse_opt", "sparse_dw"]
+PLAIN_ARMS = ("dx_only", "dense_linears", "full", "lora")       # no density
 TILE_ARMS = ("masked", "sparse_opt", "sparse_dw")
+ALL_ARMS = list(PLAIN_ARMS + TILE_ARMS)
+DEFAULT_ARMS = ["dx_only", "dense_linears", "masked", "sparse_opt", "sparse_dw"]
 
 
-def arms(densities, chosen=ALL_ARMS):
-    out = [(a, None) for a in ("dx_only", "dense_linears") if a in chosen]
+def arms(densities, chosen=DEFAULT_ARMS):
+    out = [(a, None) for a in PLAIN_ARMS if a in chosen]
     for d in densities:
         out += [(a, d) for a in TILE_ARMS if a in chosen]
     return out
@@ -73,7 +75,9 @@ def main():
     ap.add_argument("--models", nargs="+", default=["meta-llama/Llama-3.2-1B", "Qwen/Qwen2.5-1.5B"])
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--densities", type=float, nargs="+", default=[0.01, 0.05, 0.10])
-    ap.add_argument("--arms", nargs="+", default=ALL_ARMS, choices=ALL_ARMS)
+    ap.add_argument("--arms", nargs="+", default=DEFAULT_ARMS, choices=ALL_ARMS,
+                    help="default: dx_only dense_linears masked sparse_opt sparse_dw; full and lora are optional")
+    ap.add_argument("--block", type=int, default=128, help="tile size for masked / sparse_opt / sparse_dw")
     ap.add_argument("--batch", type=int, nargs="+", default=[2],
                     help="batch size, one value for every model or one per model (in --models order)")
     ap.add_argument("--seq-len", type=int, default=1024)
@@ -85,7 +89,7 @@ def main():
         sys.exit(f"--batch needs 1 value or {len(args.models)} (one per model), got {len(args.batch)}")
     args.batch_of = {m: args.batch[0] if len(args.batch) == 1 else args.batch[i] for i, m in enumerate(args.models)}
 
-    root = os.path.join(args.out, rp.slug(gpu_name()), datetime.now().strftime("%Y%m%d-%H%M"))
+    root = os.path.join(args.out, rp.slug(gpu_name()), datetime.now().strftime("%Y%m%d-%H%M%S"))
     os.makedirs(root, exist_ok=True)
     plan = []
     A = arms(args.densities, args.arms)
@@ -105,7 +109,7 @@ def main():
         os.makedirs(out, exist_ok=True)
         cmd = [sys.executable, PROFILE, "step", *(["--tiny"] if m == "tiny" else ["--model", m]),
                "--mode", mode, "--batch", str(args.batch_of[m]), "--seq-len", str(args.seq_len),
-               "--steps", str(args.steps), "--warmup", str(args.warmup), "--out", out]
+               "--steps", str(args.steps), "--warmup", str(args.warmup), "--block", str(args.block), "--out", out]
         if d is not None:
             cmd += ["--density", str(d)]
         with open(os.path.join(out, f"log_{t}.txt"), "w") as log:
@@ -139,7 +143,7 @@ def summarize(args, results, failed, root):
     out = L.append
     out("# Tile-sparse optimizer (sparse_opt) and sparse dW (sparse_dw) vs masked FT")
     out("")
-    out(f"- GPU: **{gpu_name()}** | seq {args.seq_len} | {args.steps} timed steps | "
+    out(f"- GPU: **{gpu_name()}** | seq {args.seq_len} | tile {args.block} | {args.steps} timed steps | "
         f"{args.repeats} repeats, arm order rotated each repeat")
     out("- `masked`: dense dW, mask hook, dense AdamW over every decoder linear weight (today's sparse FT)")
     out("- `sparse_opt`: same tiles, bit-identical update, but AdamW state and update only for the active "
@@ -222,7 +226,22 @@ def summarize(args, results, failed, root):
                 "density x (matmul(dense_linears) - matmul(dx_only)), the same work at dense matmul efficiency. "
                 "Their difference bounds what pooling and load balancing can still save per step.")
             out("")
-        summary["models"][m] = {"arms": msum, "ratios": {str(k): v for k, v in ratios.items()}}
+        if "lora" in args.arms:
+            lo = ms("lora")
+            out("| density | sparse_dw / lora | sparse_opt / lora | masked / lora |")
+            out("|---:|---:|---:|---:|")
+            for d in args.densities:
+                vs = {}
+                for a in TILE_ARMS:
+                    x = ms(tag(a, d))
+                    vs[a] = stat([x[i] / lo[i] for i in sorted(set(x) & set(lo))])
+                    ratios[d][f"{a} / lora"] = vs[a]
+                out(f"| {d:g} | {fmt(vs['sparse_dw'], 3)} | {fmt(vs['sparse_opt'], 3)} | {fmt(vs['masked'], 3)} |")
+            out("")
+            out("LoRA r=16 on every linear (the speed target), paired within each repeat. Below 1 is faster.")
+            out("")
+        summary["models"][m] = {"arms": msum, "ratios": {str(k): v for k, v in ratios.items()},
+                                "batch": args.batch_of[m], "seq_len": args.seq_len, "block": args.block}
     if failed:
         out("## Failed runs")
         out("")

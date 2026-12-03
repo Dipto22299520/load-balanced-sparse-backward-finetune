@@ -54,7 +54,11 @@ class Runner:
         self.buffer = []
 
     def write(self, s):
-        sys.stdout.write(s)
+        try:
+            sys.stdout.write(s)
+        except UnicodeEncodeError:            # e.g. output redirected to a cp1252 file on Windows
+            enc = sys.stdout.encoding or "ascii"
+            sys.stdout.write(s.encode(enc, "replace").decode(enc))
         sys.stdout.flush()
         if self.log:
             self.log.write(s)
@@ -70,7 +74,8 @@ class Runner:
         self.write(f"$ {shown}\n")
         t0 = time.time()
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONUNBUFFERED="1"))
+                             encoding="utf-8", errors="replace",
+                             env=dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8"))
         for line in p.stdout:
             self.write(line)
         rc = p.wait()
