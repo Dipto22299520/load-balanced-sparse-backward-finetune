@@ -837,6 +837,177 @@ def cmd_wave(args):
 
 
 # ----------------------------------------------------------------------------
+# tilebench command
+# ----------------------------------------------------------------------------
+
+def linear_shapes(args):
+    """[(name, out, in)] of one decoder layer's nn.Linear weights, and the layer count, from the model
+    config only (no weights are downloaded). --tiny uses load_model's tiny Llama."""
+    if args.tiny:
+        H, I, nh, kv, L = 256, 1024, 4, 2, 4
+        hd = H // nh
+    else:
+        from transformers import AutoConfig
+        c = AutoConfig.from_pretrained(args.model)
+        H, I, nh, L = c.hidden_size, c.intermediate_size, c.num_attention_heads, c.num_hidden_layers
+        kv = getattr(c, "num_key_value_heads", None) or nh
+        hd = getattr(c, "head_dim", None) or H // nh
+    return [("q_proj", nh * hd, H), ("k_proj", kv * hd, H), ("v_proj", kv * hd, H), ("o_proj", H, nh * hd),
+            ("gate_proj", I, H), ("up_proj", I, H), ("down_proj", H, I)], L
+
+
+def cmd_tilebench(args):
+    """The weight-gradient work of one backward pass at masked mode's tile counts, timed kernel by
+    kernel (CUDA events, median of --reps). X and dY are random, so no model weights are needed.
+
+      dense         one dW matmul per weight (what masked and sparse_opt compute)
+      ideal         active share x dense: the active tiles at dense-matmul efficiency
+      per-weight    one batched matmul per weight over its active tiles (sparse_dw's kernel)
+      pooled/layer  one batched matmul per layer over all its weights' tiles
+      pooled/all    one batched matmul over every tile of the model (the whole W-pass deferred to the
+                    end of backward: plan 6.4 with the largest window)
+      gathers       the index_select copies sparse_dw makes before its matmuls
+      sparse_dw     tile_dw exactly as sparse_dw runs it: gathers + per-weight matmul
+    The three matmul variants read pre-gathered tiles, so they time the kernels alone. A fused kernel
+    that reads tiles in place would also save the gathers."""
+    device = get_device()
+    cuda = device.type == "cuda"
+    dtype = torch.bfloat16
+    T, B = args.tokens, args.block
+    shapes, L = linear_shapes(args)
+    shapes = [s for s in shapes if s[1] % B == 0 and s[2] % B == 0]
+    sms = torch.cuda.get_device_properties(device).multi_processor_count if cuda else None
+    gname = torch.cuda.get_device_name(device) if cuda else "cpu"
+    reps = args.reps if cuda else min(args.reps, 3)
+
+    def bench(fn):
+        for _ in range(args.warmup):
+            fn()
+        if cuda:
+            torch.cuda.synchronize()
+        ts = []
+        for _ in range(reps):
+            if cuda:
+                s, e = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+                s.record()
+                fn()
+                e.record()
+                torch.cuda.synchronize()
+                ts.append(s.elapsed_time(e))
+            else:
+                t0 = time.perf_counter()
+                fn()
+                ts.append((time.perf_counter() - t0) * 1e3)
+        return statistics.median(ts)
+
+    torch.manual_seed(args.seed)
+    gen = torch.Generator().manual_seed(args.seed)
+    xs = [[torch.randn(T, i, device=device, dtype=dtype) for _, o, i in shapes] for _ in range(L)]
+    gys = [[torch.randn(T, o, device=device, dtype=dtype) for _, o, i in shapes] for _ in range(L)]
+    total_params = L * sum(o * i for _, o, i in shapes)
+
+    def dense():
+        for l in range(L):
+            for x, gy in zip(xs[l], gys[l]):
+                torch.mm(gy.t(), x)
+
+    ms_dense = bench(dense)
+    print(f"GPU {gname} | SMs {sms} | {'tiny' if args.tiny else args.model} | {L} layers x {len(shapes)} "
+          f"weights | tokens {T} | tile {B} | dense dW {ms_dense:.2f} ms "
+          f"({2 * T * total_params / (ms_dense * 1e-3) / 1e12:.1f} TFLOP/s)")
+
+    rows = []
+    for d in args.densities:
+        tiles = []                                     # (layer, weight, tile rows, tile cols, k)
+        for l in range(L):
+            for w, (_, o, i) in enumerate(shapes):
+                to, ti = o // B, i // B
+                k = max(1, round(d * to * ti))
+                idx = torch.randperm(to * ti, generator=gen)[:k].to(device)
+                tiles.append((l, w, idx // ti, idx % ti, k))
+        K = sum(t[4] for t in tiles)
+        try:
+            A = torch.empty(K, B, T, device=device, dtype=dtype)       # dY tiles, transposed
+            X = torch.empty(K, T, B, device=device, dtype=dtype)
+            spans, off = [], 0
+            for l, w, r, c, k in tiles:
+                A[off:off + k] = gys[l][w].reshape(T, -1, B).index_select(1, r).permute(1, 2, 0)
+                X[off:off + k] = xs[l][w].reshape(T, -1, B).index_select(1, c).permute(1, 0, 2)
+                spans.append((off, off + k))
+                off += k
+            layer_spans = [(spans[l * len(shapes)][0], spans[(l + 1) * len(shapes) - 1][1]) for l in range(L)]
+
+            # correctness on layer 0: every variant gives the dense dW's active tiles
+            pooled = torch.bmm(A, X)
+            worst = 0.0
+            for (l, w, r, c, k), (a, b) in zip(tiles[:len(shapes)], spans[:len(shapes)]):
+                o, i = shapes[w][1], shapes[w][2]
+                ref = (gys[l][w].float().t() @ xs[l][w].float()).reshape(o // B, B, i // B, B)[r, :, c, :]
+                for got in (torch.bmm(A[a:b], X[a:b]), pooled[a:b], tile_dw(xs[l][w], gys[l][w], r, c, B)):
+                    worst = max(worst, ((got.float() - ref).abs().max() / ref.abs().max()).item())
+            del pooled
+            if worst >= 1e-2:
+                raise SystemExit(f"tilebench: tile dW differs from the dense dW by {worst:.2e} (limit 1e-2)")
+
+            def per_weight():
+                for a, b in spans:
+                    torch.bmm(A[a:b], X[a:b])
+
+            def pooled_layer():
+                for a, b in layer_spans:
+                    torch.bmm(A[a:b], X[a:b])
+
+            def pooled_all():
+                torch.bmm(A, X)
+
+            def gathers():
+                for l, w, r, c, _ in tiles:
+                    gys[l][w].reshape(T, -1, B).index_select(1, r)
+                    xs[l][w].reshape(T, -1, B).index_select(1, c)
+
+            def sparse_dw_path():
+                for l, w, r, c, _ in tiles:
+                    tile_dw(xs[l][w], gys[l][w], r, c, B)
+
+            frac = K * B * B / total_params
+            row = {"density": d, "active_tiles": K, "active_frac": round(frac, 5), "dense_ms": ms_dense,
+                   "ideal_ms": frac * ms_dense, "per_weight_ms": bench(per_weight),
+                   "pooled_layer_ms": bench(pooled_layer), "pooled_all_ms": bench(pooled_all),
+                   "gathers_ms": bench(gathers), "sparse_dw_ms": bench(sparse_dw_path),
+                   "launches": {"per_weight": len(spans), "pooled_layer": L, "pooled_all": 1},
+                   "gathered_gib": round((A.numel() + X.numel()) * A.element_size() / 2**30, 2),
+                   "max_rel_err": float(f"{worst:.2e}")}
+            del A, X
+        except torch.cuda.OutOfMemoryError:
+            print(f"density {d:g}: out of memory for the pre-gathered tiles ({K} tiles), skipped")
+            A = X = None
+            row = {"density": d, "active_tiles": K, "skipped": "out of memory"}
+        if cuda:
+            torch.cuda.empty_cache()
+        rows.append(row)
+
+    eff = lambda r, k: f"{r[k]:.2f} ({100 * r['ideal_ms'] / r[k]:.0f}%)"   # noqa: E731
+    print(f"\nms per backward; (x%) = ideal / measured, i.e. efficiency against dense matmul speed")
+    print(f"{'density':>7} {'tiles':>6} {'ideal':>7} {'per-weight':>13} {'pooled/layer':>13} {'pooled/all':>13} "
+          f"{'gathers':>8} {'sparse_dw':>10}")
+    for r in rows:
+        if "skipped" in r:
+            print(f"{r['density']:>7g} {r['active_tiles']:>6} skipped: {r['skipped']}")
+            continue
+        print(f"{r['density']:>7g} {r['active_tiles']:>6} {r['ideal_ms']:>7.2f} {eff(r, 'per_weight_ms'):>13} "
+              f"{eff(r, 'pooled_layer_ms'):>13} {eff(r, 'pooled_all_ms'):>13} {r['gathers_ms']:>8.2f} "
+              f"{r['sparse_dw_ms']:>10.2f}")
+    os.makedirs(args.out, exist_ok=True)
+    name = "tiny" if args.tiny else re.sub(r"[^a-z0-9.]+", "-", args.model.split("/")[-1].lower())
+    path = os.path.join(args.out, f"tilebench_{name}_M{T}_B{B}.json")
+    with open(path, "w") as f:
+        json.dump({"gpu": gname, "sms": sms, "model": "tiny" if args.tiny else args.model, "layers": L,
+                   "shapes": shapes, "tokens": T, "block": B, "reps": reps, "versions": versions(),
+                   "timestamp": datetime.now().isoformat(timespec="seconds"), "rows": rows}, f, indent=2)
+    print(f"\nsaved {path}")
+
+
+# ----------------------------------------------------------------------------
 # env command
 # ----------------------------------------------------------------------------
 
@@ -1375,6 +1546,19 @@ def main():
     w.add_argument("--reps", type=int, default=20)
     w.add_argument("--out", default="results")
     w.set_defaults(func=cmd_wave)
+
+    t = sub.add_parser("tilebench", help="one backward's dW work at real tile counts: per-weight vs pooled "
+                                         "vs dense matmuls (no model weights needed)")
+    t.add_argument("--model", default="meta-llama/Llama-3.2-1B", help="read for its config (shapes) only")
+    t.add_argument("--tiny", action="store_true", help="the tiny Llama's shapes (smoke test)")
+    t.add_argument("--tokens", type=int, default=2048, help="M = batch x seq_len (default 2048)")
+    t.add_argument("--densities", type=float, nargs="+", default=[0.01, 0.05, 0.10])
+    t.add_argument("--block", type=int, default=128)
+    t.add_argument("--reps", type=int, default=30)
+    t.add_argument("--warmup", type=int, default=3)
+    t.add_argument("--seed", type=int, default=0)
+    t.add_argument("--out", default="results")
+    t.set_defaults(func=cmd_tilebench)
 
     e = sub.add_parser("env", help="check the GPU, software versions and model access")
     e.add_argument("--model", default="meta-llama/Llama-3.2-1B")

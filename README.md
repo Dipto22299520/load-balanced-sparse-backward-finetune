@@ -129,7 +129,7 @@ real per-weight tile counts of each masked run.
 ### Self-test and overnight validation
 
 ```bash
-python selftest.py          # 11 correctness checks on a tiny model, about 15 s on a GPU
+python selftest.py          # 12 correctness checks on a tiny model, about 15 s on a GPU
 python run_overnight.py     # self-test, then Phase 0 repeated many times on each model, then variants
 ```
 `selftest.py` checks what the numbers depend on:
@@ -186,6 +186,12 @@ higher, the run exits with the out-of-memory code and the runner falls back. To 
 out-of-memory errors instead, open NVIDIA Control Panel, go to *Manage 3D settings*, find *CUDA -
 Sysmem Fallback Policy*, and set it to *Prefer No Sysmem Fallback*.
 
+On Windows the limit keeps a 3% margin below the free VRAM. A run that fits just under the free
+VRAM (Qwen2.5-1.5B masked at batch 1 on the 4080 Super reserves 14.52 of 14.71 GiB) fails that
+margin without spilling. `LBSB_SPILL_MARGIN=1.0` (PowerShell: `$env:LBSB_SPILL_MARGIN = "1.0"`)
+allows up to all of it. Check `step_spread` and the memcpy time to confirm there is no spill. Every
+`step_*.json` records the limit as `spill_limit_frac`.
+
 The default fallback order is batch 1, then grad-ckpt. Checkpointing adds a forward recompute to
 every mode, which pulls `full / dx_only` toward 1, so batch 1 keeps the go / no-go ratio closer to
 the true one. Use `--oom-fallback ckpt` to try checkpointing first, which is the order the plan lists.
@@ -233,6 +239,27 @@ of the runs rotated every repeat. `summary.md` reports, per density:
 With `--grad-ckpt`, `sparse_dw` recomputes each layer's last matmul, which the other modes skip.
 Custom autograd functions save their inputs only after their forward has run. Compare `sparse_dw`
 with checkpointing off.
+
+**Kernel-level benchmark.** `tilebench` times one backward's dW work at masked mode's tile counts,
+with random X and dY at the model's real shapes. It needs no weights and no training, so it is
+quick and much less sensitive to other load on the GPU:
+```bash
+python profile_step.py tilebench --model meta-llama/Llama-3.2-1B --tokens 2048
+python profile_step.py tilebench --model Qwen/Qwen2.5-1.5B --tokens 1024
+```
+| Column | What it times |
+|---|---|
+| `ideal` | the active share of the dense dW time: the tiles at dense-matmul efficiency |
+| `per-weight` | one batched matmul per weight (what `sparse_dw` launches) |
+| `pooled/layer` | one batched matmul per layer, over all its weights' tiles |
+| `pooled/all` | one batched matmul over every tile in the model (the W-pass deferred to the end of backward) |
+| `gathers` | the tile copies `sparse_dw` makes before its matmuls |
+| `sparse_dw` | gathers plus per-weight matmuls, exactly as `sparse_dw` runs them |
+
+The matmul columns read pre-gathered tiles, so they time the kernels alone. The percentage is
+ideal / measured. If pooling alone reaches close to 100%, balancing needs no custom kernel. The
+remaining cost is then the gathers, which a kernel that reads tiles in place avoids. Each variant is
+checked against the dense dW before it is timed.
 
 ## 8. Measurement notes
 

@@ -19,6 +19,7 @@ What the Phase 0 numbers depend on, checked one by one:
   7. the GPU architecture check (sm_86 code runs on sm_89)
   8. the report's go / no-go verdicts and extra rows on synthetic results
   9. an attention backend other than SDPA's math path is available (warning only)
+  10. tilebench: every tile dW variant matches the dense dW's active tiles
 Exit code 0 when every check passes.
 """
 
@@ -344,6 +345,27 @@ def test_spill_check():
     raise AssertionError("check_spill did not exit although usage was above the free memory")
 
 
+def test_tilebench():
+    """tilebench runs end to end on the tiny shapes, and every tile dW variant (per-weight, pooled,
+    sparse_dw's tile_dw) matches the dense dW's active tiles (it exits if not)."""
+    with tempfile.TemporaryDirectory() as d:
+        a = argparse.Namespace(tiny=True, model="", tokens=64, densities=[0.25, 0.5], block=64, reps=2,
+                               warmup=1, seed=0, out=d)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ps.cmd_tilebench(a)
+        except SystemExit as e:                  # tilebench exits when a variant is wrong
+            raise AssertionError(str(e)) from None
+        r = json.load(open(os.path.join(d, "tilebench_tiny_M64_B64.json")))
+    rows = r["rows"]
+    assert len(rows) == 2 and all("skipped" not in x for x in rows), f"rows: {rows}"
+    for x in rows:
+        assert x["max_rel_err"] < 1e-2, f"density {x['density']}: tile dW error {x['max_rel_err']}"
+        assert x["launches"]["per_weight"] == 4 * 7 and x["launches"]["pooled_layer"] == 4
+        assert 0 < x["ideal_ms"] and abs(x["active_frac"] - x["density"]) < 0.05
+    return {"active_tiles": [x["active_tiles"] for x in rows], "max_rel_err": max(x["max_rel_err"] for x in rows)}
+
+
 def test_arch_supported():
     cases = [((8, 9), ["sm_80", "sm_86", "sm_90"], True),      # Ada runs sm_86 code
              ((12, 0), ["sm_80", "sm_90", "sm_100"], False),    # Blackwell consumer needs sm_120/PTX
@@ -431,7 +453,7 @@ def test_attention_backend():
 
 
 TESTS = [test_backward_depth, test_masked_gradients, test_matched_baseline, test_sparse_optimizer, test_sparse_dw,
-         test_lora_bf16, test_profiler_breakdown, test_spill_check, test_arch_supported, test_report_verdicts,
+         test_lora_bf16, test_profiler_breakdown, test_spill_check, test_tilebench, test_arch_supported, test_report_verdicts,
          test_attention_backend]
 
 
