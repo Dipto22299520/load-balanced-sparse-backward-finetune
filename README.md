@@ -372,18 +372,21 @@ rounds) runs the self-test, tilebench with the grouped columns, then `sparse_dw_
 fit. By hand: `python run_sparse_opt.py --models meta-llama/Llama-3.2-1B --arms dx_only lora
 sparse_dw_fused sparse_dw_layer sparse_dw_model`.
 
-**The default W pass study.** `python run_night.py --plan wpass --hours 3` (about 1.4 h, then core
-rounds) checks `sparse_dw_model` as the default path after the CPU-cost cuts:
+**The default W pass study.** `python run_night.py --plan wpass --hours 6` (about 2.3 h of main jobs,
+then ~10-minute core rounds until the budget) checks `sparse_dw_model` as the default path after the
+CPU-cost cuts:
 - the self-test, `launchcost` at the start, middle and end, and tilebench on Llama and Qwen
-- Qwen2.5-1.5B at batch 1 (CPU-bound) first, with every sparse dW variant
+- Qwen2.5-1.5B at batch 1 (CPU-bound) first, with every sparse dW variant, 6 repeats
 - `sparse_dw_model` where the grouped run left it out: Qwen2.5-1.5B at batch 2 and Qwen2.5-3B
-- Llama-3.2-1B at 0.5-20%
+- Llama-3.2-1B at 0.5-20% (5 repeats), at batch 1, with 64x64 tiles, and the chain masked ->
+  sparse_opt -> sparse_dw -> sparse_dw_model
 - `--writeback loop` reruns of Llama and Qwen batch 1, to put a number on the grouped write-back
   (compare `sparse_dw_model / dx_only` between the two jobs)
 
-Every core round runs `launchcost` too, so the summary shows host speed next to the step-time ratios.
-Set the High performance power plan before you start: CPU-bound runs depend on it. The driver notes
-which plan is active.
+Every core round runs `launchcost`, a Llama 5% pair (GPU-bound) and a Qwen batch-1 5% pair
+(CPU-bound), so the summary shows host speed next to a step time that depends on it and one that
+does not. Set the High performance power plan before you start: CPU-bound runs depend on it. The
+driver notes which plan is active.
 
 ## 8. Measurement notes
 

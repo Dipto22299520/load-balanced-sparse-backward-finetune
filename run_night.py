@@ -8,7 +8,7 @@ run_night.py - an unattended night of measurements (default: no new job starts a
   python run_night.py --smoke         # 2-minute check of the driver on the tiny model
   python run_night.py --plan fused --hours 3     # the fused tile kernel study (~2.2 h + core rounds)
   python run_night.py --plan grouped --hours 3   # the deferred W pass, grouped launches (~1.7 h + core rounds)
-  python run_night.py --plan wpass --hours 3     # sparse_dw_model as the default path, host CPU cost (~1.4 h + core)
+  python run_night.py --plan wpass --hours 6     # sparse_dw_model as the default path, host CPU cost (~2.3 h + core)
 
 Jobs run one after another in priority order, each as its own process. A job that fails is logged
 and the night goes on. After the main plan, "core" rounds (a tilebench and the paired 5% comparison
@@ -269,29 +269,39 @@ def plan_wpass(smoke):
                            what="paired 5% comparison, tiny")]
         return main, core
 
+    # Sized for a 6 h budget: ~2.3 h of main jobs, then ~10 min core rounds.
     dens3 = ["--densities", "0.01", "0.05", "0.1"]
     main = [
         Job("selftest", [PY, SELFTEST], 4, "selftest", what="self-test (incl. the write-back kernel)"),
         launchcost("launchcost_start", what="launch cost at the start (host speed before the long jobs)"),
         tilebench("tb1_llama_M2048_B128", LLAMA, 2048, minutes=3),
         tilebench("tb1_qwen_M1024_B128", QWEN, 1024, minutes=3),
-        sparse("wpass_qwen_b1", QWEN, 1, 5, 21, [*dens3, "--arms", "dx_only", "lora", "sparse_dw_fused",
+        sparse("wpass_qwen_b1", QWEN, 1, 6, 25, [*dens3, "--arms", "dx_only", "lora", "sparse_dw_fused",
                                                   "sparse_dw_layer", "sparse_dw_model"], env=SPILL_OK,
-               what="Qwen-1.5B batch 1 (CPU-bound: what the CPU-cost cuts are for), 5 repeats"),
-        sparse("wpass_qwen_b2", QWEN, 2, 3, 11, [*dens3, "--arms", *WPASS_SMALL], env=SPILL_OK,
-               what="Qwen-1.5B batch 2 with sparse_dw_model (left out of the grouped run), 3 repeats"),
-        sparse("wpass_qwen3b", QWEN3B, 1, 3, 13, [*dens3, "--arms", *WPASS_SMALL], env=SPILL_OK,
-               what="Qwen-3B batch 1 with sparse_dw_model (left out of the grouped run), 3 repeats"),
+               what="Qwen-1.5B batch 1 (CPU-bound: what the CPU-cost cuts are for), 6 repeats"),
+        sparse("wpass_qwen_b2", QWEN, 2, 4, 14, [*dens3, "--arms", *WPASS_SMALL], env=SPILL_OK,
+               what="Qwen-1.5B batch 2 with sparse_dw_model (left out of the grouped run), 4 repeats"),
+        sparse("wpass_qwen3b", QWEN3B, 1, 4, 17, [*dens3, "--arms", *WPASS_SMALL], env=SPILL_OK,
+               what="Qwen-3B batch 1 with sparse_dw_model (left out of the grouped run), 4 repeats"),
         launchcost("launchcost_mid", what="launch cost halfway"),
-        sparse("wpass_llama", LLAMA, 2, 3, 15, ["--densities", *WIDE, "--arms", *WPASS_ARMS],
-               what="Llama, 6 densities 0.5-20%, 3 repeats"),
-        sparse("wpass_llama_loop", LLAMA, 2, 3, 3, ["--densities", "0.05", "0.2", "--writeback", "loop", "--arms",
-                                                     "dx_only", "sparse_dw_model"],
+        sparse("wpass_llama", LLAMA, 2, 5, 24, ["--densities", *WIDE, "--arms", *WPASS_ARMS],
+               what="Llama, 6 densities 0.5-20%, 5 repeats"),
+        sparse("wpass_llama_loop", LLAMA, 2, 5, 7, ["--densities", "0.01", "0.05", "0.2", "--writeback", "loop",
+                                                     "--arms", "dx_only", "sparse_dw_model"],
                what="Llama with the per-weight write-back (--writeback loop): compare sparse_dw_model / dx_only "
                     "with wpass_llama"),
-        sparse("wpass_qwen_b1_loop", QWEN, 1, 3, 3, ["--densities", "0.05", "--writeback", "loop", "--arms",
+        sparse("wpass_qwen_b1_loop", QWEN, 1, 5, 6, ["--densities", "0.05", "0.1", "--writeback", "loop", "--arms",
                                                       "dx_only", "sparse_dw_model"], env=SPILL_OK,
                what="Qwen-1.5B batch 1 with the per-weight write-back: compare with wpass_qwen_b1"),
+        sparse("wpass_llama_b1", LLAMA, 1, 4, 11, [*dens3, "--arms", "dx_only", "lora", "sparse_dw_fused",
+                                                    "sparse_dw_layer", "sparse_dw_model"],
+               what="Llama batch 1 (shorter GPU work per step: closer to CPU-bound), 4 repeats"),
+        sparse("wpass_llama_chain", LLAMA, 2, 3, 9, ["--densities", "0.05", "0.2", "--arms", "dx_only", "masked",
+                                                      "sparse_opt", "sparse_dw", "sparse_dw_model"],
+               what="Llama: masked -> sparse_opt -> sparse_dw -> sparse_dw_model with the grouped write-back"),
+        sparse("wpass_llama_block64", LLAMA, 2, 3, 7, [*dens3, "--block", "64", "--arms", "dx_only", "sparse_dw_fused",
+                                                        "sparse_dw_model"],
+               what="Llama, 64x64 tiles (4x the tiles per launch and per write-back)"),
         tilebench("tb2_llama_M2048_B128", LLAMA, 2048, minutes=3),
         launchcost("launchcost_end", what="launch cost after the main plan"),
     ]
@@ -302,7 +312,10 @@ def plan_wpass(smoke):
                           minutes=2, core=True),
                 sparse(f"core{i:02d}_pair_llama", LLAMA, 2, 2, 3, ["--densities", "0.05", "--arms", "dx_only", "lora",
                                                                     "sparse_dw_fused", "sparse_dw_model"],
-                       core=True, what="Llama 5% paired comparison (drift check)")]
+                       core=True, what="Llama 5% paired comparison (GPU-bound drift check)"),
+                sparse(f"core{i:02d}_pair_qwen_b1", QWEN, 1, 2, 3, ["--densities", "0.05", "--arms", "dx_only",
+                                                                     "sparse_dw_fused", "sparse_dw_model"],
+                       env=SPILL_OK, core=True, what="Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)")]
     return main, core
 
 
@@ -578,17 +591,20 @@ def core_series(entries):
         else:
             for p in glob.glob(os.path.join(e["dir"], "*", "*", "summary.json")):
                 s = json.load(open(p))
-                for mod in s.get("models", {}).values():
+                for mname, mod in s.get("models", {}).items():
+                    # Llama (and the tiny model) keep the plain column names; other models get a prefix
+                    pre = "" if "llama" in mname.lower() or mname == "tiny" else \
+                        f"{mname.split('/')[-1]} b{mod.get('batch', '?')} "
                     rat = mod.get("ratios", {}).get("0.05", {})
                     for k in ("sparse_dw / masked", "sparse_dw / dx_only", "sparse_dw / lora",
                               "sparse_dw_fused / dx_only", "sparse_dw_fused / lora", "sparse_dw_layer / lora",
                               "sparse_dw_model / lora", "sparse_dw_layer / sparse_dw_fused",
                               "sparse_dw_model / sparse_dw_fused", "sparse_dw_model / dx_only"):
                         if rat.get(k):
-                            r[k] = rat[k]["mean"]
+                            r[pre + k] = rat[k]["mean"]
                     dx = mod.get("arms", {}).get("dx_only", {}).get("step_ms")
                     if dx:
-                        r["dx_only ms"] = dx["mean"]
+                        r[pre + "dx_only ms"] = dx["mean"]
     if not rounds:
         return []
     keys = ["dx_only ms", "sparse_dw / masked", "sparse_dw / dx_only", "sparse_dw / lora", "per-weight eff",
@@ -597,9 +613,10 @@ def core_series(entries):
             "sparse_dw_model / sparse_dw_fused", "layer+split eff", "all+split eff", "sparse_dw_model / dx_only",
             "python us", "cuda_op us", "group_112 us", "scatter_112 us", "writeback_loop_112 us", "CPU perf %"]
     keys = [k for k in keys if any(k in r for r in rounds.values())]
-    L = ["## Core rounds (Llama-3.2-1B, density 0.05): drift and noise over the night", "",
+    keys += sorted({k for r in rounds.values() for k in r if k != "time" and k not in keys})
+    L = ["## Core rounds (density 0.05; plain names: Llama-3.2-1B): drift and noise over the night", "",
          "| round | start | " + " | ".join(keys) + " |", "|---:|---|" + "---:|" * len(keys)]
-    nd = lambda k: 1 if k == "dx_only ms" or k.endswith(" us") or k.endswith(" %") else 3  # noqa: E731
+    nd = lambda k: 1 if k.endswith(" ms") or k.endswith(" us") or k.endswith(" %") else 3  # noqa: E731
     for i, r in sorted(rounds.items()):
         L.append(f"| {i} | {r['time']} | " + " | ".join(
             f"{r[k]:.{nd(k)}f}" if k in r else "n/a" for k in keys) + " |")
