@@ -1,0 +1,173 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "sms": 80,
+  "model": "Qwen/Qwen2.5-1.5B",
+  "layers": 28,
+  "shapes": [
+    [
+      "q_proj",
+      1536,
+      1536
+    ],
+    [
+      "k_proj",
+      256,
+      1536
+    ],
+    [
+      "v_proj",
+      256,
+      1536
+    ],
+    [
+      "o_proj",
+      1536,
+      1536
+    ],
+    [
+      "gate_proj",
+      8960,
+      1536
+    ],
+    [
+      "up_proj",
+      8960,
+      1536
+    ],
+    [
+      "down_proj",
+      1536,
+      8960
+    ]
+  ],
+  "tokens": 1024,
+  "block": 128,
+  "reps": 30,
+  "versions": {
+    "python": "3.12.10",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "cublas": "12.8.4",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": null
+  },
+  "timestamp": "2026-12-04T03:25:42",
+  "rows": [
+    {
+      "density": 0.005,
+      "active_tiles": 448,
+      "active_frac": 0.0056,
+      "dense_ms": 27.0556640625,
+      "ideal_ms": 0.15157234768907563,
+      "per_weight_ms": 3.0500799417495728,
+      "pooled_layer_ms": 0.4710240066051483,
+      "pooled_all_ms": 0.38553600013256073,
+      "gathers_ms": 3.5245440006256104,
+      "sparse_dw_ms": 7.283728122711182,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 0.22,
+      "max_rel_err": 0.00332
+    },
+    {
+      "density": 0.01,
+      "active_tiles": 784,
+      "active_frac": 0.0098,
+      "dense_ms": 27.0556640625,
+      "ideal_ms": 0.26525160845588236,
+      "per_weight_ms": 3.0028159618377686,
+      "pooled_layer_ms": 0.7842079997062683,
+      "pooled_all_ms": 0.662447988986969,
+      "gathers_ms": 3.801136016845703,
+      "sparse_dw_ms": 8.432799816131592,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 0.38,
+      "max_rel_err": 0.00378
+    },
+    {
+      "density": 0.02,
+      "active_tiles": 1652,
+      "active_frac": 0.02066,
+      "dense_ms": 27.0556640625,
+      "ideal_ms": 0.5589230321034664,
+      "per_weight_ms": 2.7226239442825317,
+      "pooled_layer_ms": 1.4377439618110657,
+      "pooled_all_ms": 1.3762400150299072,
+      "gathers_ms": 4.187488079071045,
+      "sparse_dw_ms": 8.021871566772461,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 0.81,
+      "max_rel_err": 0.00339
+    },
+    {
+      "density": 0.05,
+      "active_tiles": 3976,
+      "active_frac": 0.04972,
+      "dense_ms": 27.0556640625,
+      "ideal_ms": 1.3452045857405461,
+      "per_weight_ms": 4.51473593711853,
+      "pooled_layer_ms": 3.4690719842910767,
+      "pooled_all_ms": 3.290112018585205,
+      "gathers_ms": 5.025727987289429,
+      "sparse_dw_ms": 8.558080196380615,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 1.94,
+      "max_rel_err": 0.0032
+    },
+    {
+      "density": 0.1,
+      "active_tiles": 7952,
+      "active_frac": 0.09944,
+      "dense_ms": 27.0556640625,
+      "ideal_ms": 2.6904091714810923,
+      "per_weight_ms": 7.507312059402466,
+      "pooled_layer_ms": 6.698064088821411,
+      "pooled_all_ms": 6.573775768280029,
+      "gathers_ms": 8.641392230987549,
+      "sparse_dw_ms": 14.75113582611084,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 3.88,
+      "max_rel_err": 0.00331
+    },
+    {
+      "density": 0.2,
+      "active_tiles": 16016,
+      "active_frac": 0.20028,
+      "dense_ms": 27.0556640625,
+      "ideal_ms": 5.418711429884454,
+      "per_weight_ms": 14.389647960662842,
+      "pooled_layer_ms": 13.33735990524292,
+      "pooled_all_ms": 13.222752094268799,
+      "gathers_ms": 17.17857551574707,
+      "sparse_dw_ms": 29.147119522094727,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 7.82,
+      "max_rel_err": 0.00311
+    }
+  ]
+}

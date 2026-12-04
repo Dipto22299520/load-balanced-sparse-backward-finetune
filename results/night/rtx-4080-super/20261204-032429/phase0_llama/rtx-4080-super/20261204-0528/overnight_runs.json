@@ -1,0 +1,111 @@
+{
+  "started": "2026-12-04T05:28:16",
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "runs": [
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_llama\\rtx-4080-super\\20261204-0528\\rep01\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [],
+      "exit": 0,
+      "minutes": 2.8,
+      "finished": "2026-12-04T05:31:07"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_llama\\rtx-4080-super\\20261204-0528\\rep02\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 2.8,
+      "finished": "2026-12-04T05:33:57"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_llama\\rtx-4080-super\\20261204-0528\\rep03\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 2.9,
+      "finished": "2026-12-04T05:36:48"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_llama\\rtx-4080-super\\20261204-0528\\rep04\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 2.9,
+      "finished": "2026-12-04T05:39:40"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_llama\\rtx-4080-super\\20261204-0528\\rep05\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 2.8,
+      "finished": "2026-12-04T05:42:31"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_llama\\rtx-4080-super\\20261204-0528\\rep06\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none"
+      ],
+      "exit": 0,
+      "minutes": 2.9,
+      "finished": "2026-12-04T05:45:22"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_llama\\rtx-4080-super\\20261204-0528\\variants\\ckpt\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 3.3,
+      "finished": "2026-12-04T05:48:39",
+      "variant": "ckpt"
+    },
+    {
+      "model": "meta-llama/Llama-3.2-1B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_llama\\rtx-4080-super\\20261204-0528\\variants\\block64\\rtx-4080-super\\llama-3.2-1b",
+      "extra": [
+        "--batch",
+        "2",
+        "--oom-fallback",
+        "none",
+        "--block",
+        "64"
+      ],
+      "exit": 0,
+      "minutes": 2.8,
+      "finished": "2026-12-04T05:51:29",
+      "variant": "block64"
+    }
+  ],
+  "selftest": null
+}

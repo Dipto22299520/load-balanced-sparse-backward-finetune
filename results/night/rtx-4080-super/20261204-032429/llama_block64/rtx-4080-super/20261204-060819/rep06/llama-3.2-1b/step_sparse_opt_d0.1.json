@@ -1,0 +1,232 @@
+{
+  "mode": "sparse_opt",
+  "model": "meta-llama/Llama-3.2-1B",
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 4080 SUPER",
+    "sms": 80,
+    "total_mem_gib": 15.99
+  },
+  "batch": 2,
+  "seq_len": 1024,
+  "dtype": "bf16",
+  "grad_ckpt": false,
+  "attn": "sdpa",
+  "sdpa_backend": "cudnn",
+  "density": 0.1,
+  "block": 64,
+  "top_k": null,
+  "lora_r": null,
+  "tag": "",
+  "warmup": 3,
+  "steps": 20,
+  "seed": 0,
+  "versions": {
+    "python": "3.12.10",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "cublas": "12.8.4",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": null
+  },
+  "timestamp": "2026-12-04T06:28:24",
+  "step_ms_median": 203.25,
+  "step_ms_all": [
+    203.26,
+    203.3,
+    203.26,
+    203.25,
+    203.13,
+    202.68,
+    203.9,
+    203.08,
+    202.61,
+    203.51,
+    203.73,
+    203.51,
+    203.21,
+    202.72,
+    203.22,
+    203.68,
+    202.77,
+    203.28,
+    203.05,
+    203.74
+  ],
+  "tokens_per_s": 10076.1,
+  "peak_mem_gib": 9.364,
+  "peak_reserved_gib": 10.152,
+  "free_vram_at_start_gib": 14.71,
+  "spill_limit_frac": 0.97,
+  "step_spread": 1.003,
+  "tile_census": [
+    {
+      "weight": "q_proj",
+      "shape": [
+        2048,
+        2048
+      ],
+      "tiles_per_weight": 1024,
+      "active_per_weight": 102,
+      "n_weights": 16,
+      "active_vs_sms": 1.27
+    },
+    {
+      "weight": "k_proj",
+      "shape": [
+        512,
+        2048
+      ],
+      "tiles_per_weight": 256,
+      "active_per_weight": 26,
+      "n_weights": 16,
+      "active_vs_sms": 0.33
+    },
+    {
+      "weight": "v_proj",
+      "shape": [
+        512,
+        2048
+      ],
+      "tiles_per_weight": 256,
+      "active_per_weight": 26,
+      "n_weights": 16,
+      "active_vs_sms": 0.33
+    },
+    {
+      "weight": "o_proj",
+      "shape": [
+        2048,
+        2048
+      ],
+      "tiles_per_weight": 1024,
+      "active_per_weight": 102,
+      "n_weights": 16,
+      "active_vs_sms": 1.27
+    },
+    {
+      "weight": "gate_proj",
+      "shape": [
+        8192,
+        2048
+      ],
+      "tiles_per_weight": 4096,
+      "active_per_weight": 410,
+      "n_weights": 16,
+      "active_vs_sms": 5.12
+    },
+    {
+      "weight": "up_proj",
+      "shape": [
+        8192,
+        2048
+      ],
+      "tiles_per_weight": 4096,
+      "active_per_weight": 410,
+      "n_weights": 16,
+      "active_vs_sms": 5.12
+    },
+    {
+      "weight": "down_proj",
+      "shape": [
+        2048,
+        8192
+      ],
+      "tiles_per_weight": 4096,
+      "active_per_weight": 410,
+      "n_weights": 16,
+      "active_vs_sms": 5.12
+    }
+  ],
+  "skipped_not_divisible": [],
+  "params_total": 1235814400,
+  "params_with_grad": 973078528,
+  "params_actually_trained": 97386496,
+  "gpu_kernel_ms_per_step": 198.85,
+  "gpu_busy_frac_approx": 0.978,
+  "breakdown_ms_per_step": {
+    "other": 44.99,
+    "memcpy/memset": 0.84,
+    "matmul": 140.04,
+    "attention": 8.09,
+    "optimizer": 4.89
+  },
+  "top_kernels": [
+    {
+      "ms_per_step": 38.513,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8EEvNT_6ParamsE",
+      "calls": 195
+    },
+    {
+      "ms_per_step": 31.039,
+      "name": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn",
+      "calls": 99
+    },
+    {
+      "ms_per_step": 21.766,
+      "name": "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt",
+      "calls": 192
+    },
+    {
+      "ms_per_step": 17.537,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_nt_align8EEvNT_6ParamsE",
+      "calls": 144
+    },
+    {
+      "ms_per_step": 17.337,
+      "name": "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_nn_align8EEvNT_6ParamsE",
+      "calls": 141
+    },
+    {
+      "ms_per_step": 10.624,
+      "name": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn",
+      "calls": 48
+    },
+    {
+      "ms_per_step": 6.591,
+      "name": "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloat16ES4_S4_NS0_15binary_internal10MulFunc",
+      "calls": 144
+    },
+    {
+      "ms_per_step": 6.225,
+      "name": "_ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2120cunn_SoftMaxBackwardILi4EfffNS1_26LogSoftMaxBackwardEpilogue",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 5.735,
+      "name": "cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_28_64x128x64_1x4x1_kernel0_0",
+      "calls": 48
+    },
+    {
+      "ms_per_step": 4.891,
+      "name": "_ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tensor_apply_kernelINS1_32FusedOptimizerTenso",
+      "calls": 15
+    },
+    {
+      "ms_per_step": 4.737,
+      "name": "_ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2119cunn_SoftMaxForwardILi4EfffNS1_25LogSoftMaxForwardEpilogueEE",
+      "calls": 3
+    },
+    {
+      "ms_per_step": 3.327,
+      "name": "_ZN2at6native27unrolled_elementwise_kernelIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlv",
+      "calls": 204
+    },
+    {
+      "ms_per_step": 3.053,
+      "name": "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_25bfloat16_copy_kernel_cudaERNS_18TensorIteratorBaseEEUlfE_St5arra",
+      "calls": 204
+    },
+    {
+      "ms_per_step": 2.548,
+      "name": "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayI",
+      "calls": 288
+    },
+    {
+      "ms_per_step": 2.104,
+      "name": "_ZN2at6native18elementwise_kernelILi128ELi4EZNS0_22gpu_kernel_impl_nocastINS0_13BinaryFunctorIN3c108BFloat16ES5_S5_NS0_1",
+      "calls": 579
+    }
+  ]
+}

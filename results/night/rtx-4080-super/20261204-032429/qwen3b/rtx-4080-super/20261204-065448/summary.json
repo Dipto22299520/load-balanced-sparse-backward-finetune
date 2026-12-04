@@ -1,0 +1,212 @@
+{
+  "models": {
+    "Qwen/Qwen2.5-3B": {
+      "arms": {
+        "dx_only": {
+          "step_ms": {
+            "n": 5,
+            "mean": 188.67,
+            "std": 0.12247448713916355
+          },
+          "matmul_ms": {
+            "n": 5,
+            "mean": 131.56799999999998,
+            "std": 0.06723094525588871
+          },
+          "optimizer_ms": null,
+          "peak_gib": {
+            "n": 5,
+            "mean": 11.105,
+            "std": 0.0
+          }
+        },
+        "lora": {
+          "step_ms": {
+            "n": 5,
+            "mean": 238.042,
+            "std": 1.2933367697548859
+          },
+          "matmul_ms": {
+            "n": 5,
+            "mean": 147.082,
+            "std": 0.16574076143181635
+          },
+          "optimizer_ms": {
+            "n": 5,
+            "mean": 3.418,
+            "std": 0.008366600265340736
+          },
+          "peak_gib": {
+            "n": 5,
+            "mean": 12.326,
+            "std": 0.0
+          }
+        },
+        "sparse_opt_d0.01": {
+          "step_ms": null,
+          "matmul_ms": null,
+          "optimizer_ms": null,
+          "peak_gib": null
+        },
+        "sparse_dw_d0.01": {
+          "step_ms": {
+            "n": 5,
+            "mean": 200.4,
+            "std": 0.15459624833740815
+          },
+          "matmul_ms": {
+            "n": 5,
+            "mean": 133.302,
+            "std": 0.07190271204898924
+          },
+          "optimizer_ms": {
+            "n": 5,
+            "mean": 2.718,
+            "std": 0.004472135954999683
+          },
+          "peak_gib": {
+            "n": 5,
+            "mean": 12.314,
+            "std": 0.0
+          }
+        },
+        "sparse_opt_d0.05": {
+          "step_ms": null,
+          "matmul_ms": null,
+          "optimizer_ms": null,
+          "peak_gib": null
+        },
+        "sparse_dw_d0.05": {
+          "step_ms": {
+            "n": 5,
+            "mean": 216.36,
+            "std": 0.14422205101856536
+          },
+          "matmul_ms": {
+            "n": 5,
+            "mean": 136.328,
+            "std": 0.048682645778549805
+          },
+          "optimizer_ms": {
+            "n": 5,
+            "mean": 7.1,
+            "std": 0.0
+          },
+          "peak_gib": {
+            "n": 5,
+            "mean": 12.941,
+            "std": 0.0
+          }
+        },
+        "sparse_opt_d0.1": {
+          "step_ms": null,
+          "matmul_ms": null,
+          "optimizer_ms": null,
+          "peak_gib": null
+        },
+        "sparse_dw_d0.1": {
+          "step_ms": {
+            "n": 5,
+            "mean": 237.906,
+            "std": 0.12218837915285144
+          },
+          "matmul_ms": {
+            "n": 5,
+            "mean": 143.13,
+            "std": 0.08746427842268363
+          },
+          "optimizer_ms": {
+            "n": 5,
+            "mean": 13.464,
+            "std": 0.015165750888103189
+          },
+          "peak_gib": {
+            "n": 5,
+            "mean": 13.704,
+            "std": 0.0
+          }
+        }
+      },
+      "ratios": {
+        "0.01": {
+          "sparse_opt / masked": null,
+          "gap recovered": null,
+          "sparse_opt / dx_only": null,
+          "masked / dx_only": null,
+          "sparse_opt / dense_linears": null,
+          "sparse_dw / masked": null,
+          "sparse_dw gap recovered": null,
+          "sparse_dw / dx_only": null,
+          "tile dW ms": null,
+          "ideal tile dW ms": null,
+          "masked / lora": null,
+          "sparse_opt / lora": null,
+          "sparse_dw / lora": {
+            "n": 5,
+            "mean": 0.8418886350997152,
+            "std": 0.0047349702797303385
+          }
+        },
+        "0.05": {
+          "sparse_opt / masked": null,
+          "gap recovered": null,
+          "sparse_opt / dx_only": null,
+          "masked / dx_only": null,
+          "sparse_opt / dense_linears": null,
+          "sparse_dw / masked": null,
+          "sparse_dw gap recovered": null,
+          "sparse_dw / dx_only": null,
+          "tile dW ms": null,
+          "ideal tile dW ms": null,
+          "masked / lora": null,
+          "sparse_opt / lora": null,
+          "sparse_dw / lora": {
+            "n": 5,
+            "mean": 0.9089388087663112,
+            "std": 0.005438300881070573
+          }
+        },
+        "0.1": {
+          "sparse_opt / masked": null,
+          "gap recovered": null,
+          "sparse_opt / dx_only": null,
+          "masked / dx_only": null,
+          "sparse_opt / dense_linears": null,
+          "sparse_dw / masked": null,
+          "sparse_dw gap recovered": null,
+          "sparse_dw / dx_only": null,
+          "tile dW ms": null,
+          "ideal tile dW ms": null,
+          "masked / lora": null,
+          "sparse_opt / lora": null,
+          "sparse_dw / lora": {
+            "n": 5,
+            "mean": 0.9994538735387762,
+            "std": 0.005809416691848814
+          }
+        }
+      },
+      "batch": 1,
+      "seq_len": 1024,
+      "block": 128
+    }
+  },
+  "failed": [
+    "rep 1 Qwen/Qwen2.5-3B sparse_opt_d0.01 (exit 3)",
+    "rep 1 Qwen/Qwen2.5-3B sparse_opt_d0.05 (exit 3)",
+    "rep 1 Qwen/Qwen2.5-3B sparse_opt_d0.1 (exit 3)",
+    "rep 2 Qwen/Qwen2.5-3B sparse_opt_d0.01 (exit 3)",
+    "rep 2 Qwen/Qwen2.5-3B sparse_opt_d0.05 (exit 3)",
+    "rep 2 Qwen/Qwen2.5-3B sparse_opt_d0.1 (exit 3)",
+    "rep 3 Qwen/Qwen2.5-3B sparse_opt_d0.01 (exit 3)",
+    "rep 3 Qwen/Qwen2.5-3B sparse_opt_d0.05 (exit 3)",
+    "rep 3 Qwen/Qwen2.5-3B sparse_opt_d0.1 (exit 3)",
+    "rep 4 Qwen/Qwen2.5-3B sparse_opt_d0.05 (exit 3)",
+    "rep 4 Qwen/Qwen2.5-3B sparse_opt_d0.1 (exit 3)",
+    "rep 4 Qwen/Qwen2.5-3B sparse_opt_d0.01 (exit 3)",
+    "rep 5 Qwen/Qwen2.5-3B sparse_opt_d0.05 (exit 3)",
+    "rep 5 Qwen/Qwen2.5-3B sparse_opt_d0.1 (exit 3)",
+    "rep 5 Qwen/Qwen2.5-3B sparse_opt_d0.01 (exit 3)"
+  ],
+  "root": "results\\night\\rtx-4080-super\\20261204-032429\\qwen3b\\rtx-4080-super\\20261204-065448"
+}

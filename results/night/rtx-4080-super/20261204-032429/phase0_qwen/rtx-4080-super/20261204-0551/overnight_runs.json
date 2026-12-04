@@ -1,0 +1,57 @@
+{
+  "started": "2026-12-04T05:51:29",
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "runs": [
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_qwen\\rtx-4080-super\\20261204-0551\\rep01\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [],
+      "exit": 0,
+      "minutes": 4.7,
+      "finished": "2026-12-04T05:56:11"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_qwen\\rtx-4080-super\\20261204-0551\\rep02\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "1",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 4.0,
+      "finished": "2026-12-04T06:00:13"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_qwen\\rtx-4080-super\\20261204-0551\\rep03\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "1",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 4.0,
+      "finished": "2026-12-04T06:04:16"
+    },
+    {
+      "model": "Qwen/Qwen2.5-1.5B",
+      "out": "results\\night\\rtx-4080-super\\20261204-032429\\phase0_qwen\\rtx-4080-super\\20261204-0551\\rep04\\rtx-4080-super\\qwen2.5-1.5b",
+      "extra": [
+        "--batch",
+        "1",
+        "--oom-fallback",
+        "none",
+        "--grad-ckpt"
+      ],
+      "exit": 0,
+      "minutes": 4.1,
+      "finished": "2026-12-04T06:08:19"
+    }
+  ],
+  "selftest": null
+}

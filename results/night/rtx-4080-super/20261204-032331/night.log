@@ -1,0 +1,12 @@
+
+##### run_phase0.py started 2026-12-04T03:23:31
+
+========================================================================
+>>> night run on NVIDIA GeForce RTX 4080 SUPER -> results\night\rtx-4080-super\20261204-032331 | budget 7.0 h | keep-awake on | GPU monitor on
+
+========================================================================
+>>> selftest: self-test (12 checks)  (0.00 h of 7.0 h)
+$ "C:\Users\user7\Desktop\New folder\lbsb\.venv\Scripts\python.exe" "C:\Users\user7\Desktop\New folder\lbsb\selftest.py" --json results\night\rtx-4080-super\20261204-032331\selftest\selftest.json
+
+========================================================================
+>>> night run finished (stopped with Ctrl+C). Read results\night\rtx-4080-super\20261204-032331\night_summary.md

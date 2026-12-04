@@ -1,0 +1,116 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "sms": 80,
+  "model": "meta-llama/Llama-3.2-1B",
+  "layers": 16,
+  "shapes": [
+    [
+      "q_proj",
+      2048,
+      2048
+    ],
+    [
+      "k_proj",
+      512,
+      2048
+    ],
+    [
+      "v_proj",
+      512,
+      2048
+    ],
+    [
+      "o_proj",
+      2048,
+      2048
+    ],
+    [
+      "gate_proj",
+      8192,
+      2048
+    ],
+    [
+      "up_proj",
+      8192,
+      2048
+    ],
+    [
+      "down_proj",
+      2048,
+      8192
+    ]
+  ],
+  "tokens": 2048,
+  "block": 128,
+  "reps": 30,
+  "versions": {
+    "python": "3.12.10",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "cublas": "12.8.4",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": null
+  },
+  "timestamp": "2026-12-04T07:27:02",
+  "rows": [
+    {
+      "density": 0.01,
+      "active_tiles": 608,
+      "active_frac": 0.01024,
+      "dense_ms": 39.403886795043945,
+      "ideal_ms": 0.403380306630299,
+      "per_weight_ms": 2.013248085975647,
+      "pooled_layer_ms": 1.0496000051498413,
+      "pooled_all_ms": 1.0045440196990967,
+      "gathers_ms": 5.694688081741333,
+      "sparse_dw_ms": 11.03766393661499,
+      "launches": {
+        "per_weight": 112,
+        "pooled_layer": 16,
+        "pooled_all": 1
+      },
+      "gathered_gib": 0.59,
+      "max_rel_err": 0.00296
+    },
+    {
+      "density": 0.05,
+      "active_tiles": 2960,
+      "active_frac": 0.04984,
+      "dense_ms": 39.403886795043945,
+      "ideal_ms": 1.9638251770159294,
+      "per_weight_ms": 5.465471982955933,
+      "pooled_layer_ms": 4.921231985092163,
+      "pooled_all_ms": 4.763535976409912,
+      "gathers_ms": 6.837039947509766,
+      "sparse_dw_ms": 11.891200065612793,
+      "launches": {
+        "per_weight": 112,
+        "pooled_layer": 16,
+        "pooled_all": 1
+      },
+      "gathered_gib": 2.89,
+      "max_rel_err": 0.00272
+    },
+    {
+      "density": 0.1,
+      "active_tiles": 5920,
+      "active_frac": 0.09968,
+      "dense_ms": 39.403886795043945,
+      "ideal_ms": 3.927650354031859,
+      "per_weight_ms": 10.385695934295654,
+      "pooled_layer_ms": 9.586479663848877,
+      "pooled_all_ms": 9.501664161682129,
+      "gathers_ms": 13.171519756317139,
+      "sparse_dw_ms": 23.128352165222168,
+      "launches": {
+        "per_weight": 112,
+        "pooled_layer": 16,
+        "pooled_all": 1
+      },
+      "gathered_gib": 5.78,
+      "max_rel_err": 0.00263
+    }
+  ]
+}

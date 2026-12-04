@@ -1,0 +1,159 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "sms": 80,
+  "model": "Qwen/Qwen2.5-1.5B",
+  "layers": 28,
+  "shapes": [
+    [
+      "q_proj",
+      1536,
+      1536
+    ],
+    [
+      "k_proj",
+      256,
+      1536
+    ],
+    [
+      "v_proj",
+      256,
+      1536
+    ],
+    [
+      "o_proj",
+      1536,
+      1536
+    ],
+    [
+      "gate_proj",
+      8960,
+      1536
+    ],
+    [
+      "up_proj",
+      8960,
+      1536
+    ],
+    [
+      "down_proj",
+      1536,
+      8960
+    ]
+  ],
+  "tokens": 1024,
+  "block": 64,
+  "reps": 30,
+  "versions": {
+    "python": "3.12.10",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "cublas": "12.8.4",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": null
+  },
+  "timestamp": "2026-12-04T07:14:10",
+  "rows": [
+    {
+      "density": 0.005,
+      "active_tiles": 1652,
+      "active_frac": 0.00516,
+      "dense_ms": 26.932640075683594,
+      "ideal_ms": 0.13909539254773565,
+      "per_weight_ms": 8.826879978179932,
+      "pooled_layer_ms": 1.0762079954147339,
+      "pooled_all_ms": 0.6939679980278015,
+      "gathers_ms": 12.599247932434082,
+      "sparse_dw_ms": 22.096384048461914,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 0.4,
+      "max_rel_err": 0.00303
+    },
+    {
+      "density": 0.01,
+      "active_tiles": 3248,
+      "active_frac": 0.01015,
+      "dense_ms": 26.932640075683594,
+      "ideal_ms": 0.2734756870430057,
+      "per_weight_ms": 7.562879800796509,
+      "pooled_layer_ms": 1.4172159433364868,
+      "pooled_all_ms": 1.3304960131645203,
+      "gathers_ms": 11.842144012451172,
+      "sparse_dw_ms": 21.87564754486084,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 0.79,
+      "max_rel_err": 0.0035
+    },
+    {
+      "density": 0.02,
+      "active_tiles": 6412,
+      "active_frac": 0.02005,
+      "dense_ms": 26.932640075683594,
+      "ideal_ms": 0.539878727007313,
+      "per_weight_ms": 3.541872024536133,
+      "pooled_layer_ms": 2.645935893058777,
+      "pooled_all_ms": 2.5936479568481445,
+      "gathers_ms": 11.65393590927124,
+      "sparse_dw_ms": 20.93124771118164,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 1.57,
+      "max_rel_err": 0.00357
+    },
+    {
+      "density": 0.05,
+      "active_tiles": 16016,
+      "active_frac": 0.05007,
+      "dense_ms": 26.932640075683594,
+      "ideal_ms": 1.348518043005166,
+      "per_weight_ms": 7.590271949768066,
+      "pooled_layer_ms": 6.561776161193848,
+      "pooled_all_ms": 6.424047946929932,
+      "gathers_ms": 13.025199890136719,
+      "sparse_dw_ms": 21.500703811645508,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 3.91,
+      "max_rel_err": 0.0033
+    },
+    {
+      "density": 0.1,
+      "active_tiles": 32032,
+      "active_frac": 0.10014,
+      "dense_ms": 26.932640075683594,
+      "ideal_ms": 2.697036086010332,
+      "per_weight_ms": 13.920128345489502,
+      "pooled_layer_ms": 12.91870403289795,
+      "pooled_all_ms": 12.816927909851074,
+      "gathers_ms": 17.769472122192383,
+      "sparse_dw_ms": 28.556591987609863,
+      "launches": {
+        "per_weight": 196,
+        "pooled_layer": 28,
+        "pooled_all": 1
+      },
+      "gathered_gib": 7.82,
+      "max_rel_err": 0.00344
+    },
+    {
+      "density": 0.2,
+      "active_tiles": 63952,
+      "skipped": "needs 16.1 GiB for the gathered tiles, 12.3 GiB free"
+    }
+  ]
+}
