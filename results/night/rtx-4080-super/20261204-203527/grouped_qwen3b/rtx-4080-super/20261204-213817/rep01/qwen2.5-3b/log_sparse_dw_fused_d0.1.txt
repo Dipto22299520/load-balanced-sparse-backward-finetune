@@ -1,0 +1,39 @@
+W1204 21:41:30.060000 17956 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+Loading weights:   0%|          | 0/434 [00:00<?, ?it/s]Loading weights:   8%|▊         | 33/434 [00:00<00:01, 261.19it/s]Loading weights:  14%|█▍        | 60/434 [00:00<00:03, 114.44it/s]Loading weights:  18%|█▊        | 76/434 [00:00<00:03, 117.95it/s]Loading weights:  21%|██        | 91/434 [00:00<00:04, 84.01it/s] Loading weights:  24%|██▍       | 104/434 [00:01<00:04, 75.28it/s]Loading weights:  26%|██▌       | 113/434 [00:01<00:04, 76.41it/s]Loading weights:  28%|██▊       | 122/434 [00:01<00:04, 77.32it/s]Loading weights:  30%|███       | 131/434 [00:01<00:05, 58.41it/s]Loading weights:  32%|███▏      | 138/434 [00:01<00:05, 57.72it/s]Loading weights:  34%|███▍      | 149/434 [00:01<00:05, 52.05it/s]Loading weights:  36%|███▌      | 156/434 [00:02<00:05, 54.26it/s]Loading weights:  37%|███▋      | 162/434 [00:02<00:05, 53.73it/s]Loading weights:  40%|████      | 175/434 [00:02<00:03, 67.29it/s]Loading weights:  42%|████▏     | 183/434 [00:02<00:03, 65.54it/s]Loading weights:  44%|████▍     | 190/434 [00:02<00:03, 63.30it/s]Loading weights:  45%|████▌     | 197/434 [00:02<00:04, 54.97it/s]Loading weights:  47%|████▋     | 206/434 [00:02<00:04, 50.73it/s]Loading weights:  51%|█████     | 220/434 [00:03<00:03, 65.58it/s]Loading weights:  53%|█████▎    | 228/434 [00:03<00:03, 65.00it/s]Loading weights:  56%|█████▌    | 243/434 [00:03<00:02, 77.05it/s]Loading weights:  58%|█████▊    | 251/434 [00:03<00:02, 75.77it/s]Loading weights:  60%|█████▉    | 259/434 [00:03<00:02, 72.17it/s]Loading weights:  63%|██████▎   | 274/434 [00:03<00:01, 85.44it/s]Loading weights:  65%|██████▌   | 283/434 [00:03<00:01, 78.25it/s]Loading weights:  67%|██████▋   | 291/434 [00:04<00:01, 73.90it/s]Loading weights:  69%|██████▉   | 301/434 [00:04<00:01, 78.16it/s]Loading weights: 100%|██████████| 434/434 [00:04<00:00, 104.55it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=sparse_dw_fused_d0.1  model=Qwen/Qwen2.5-3B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 278,396,928 / 3,085,938,688 (9.02%)
+params actually trained (unmasked): 278,396,928 (9.02%)
+step time (median of 20): 212.2 ms | tokens/s: 4,825 | peak mem: 13.70 GiB
+GPU kernel time per step: 203.0 ms  (busy ~96%, gaps/launch overhead ~4%)
+   matmul             138.6 ms   68.3%
+   other               41.1 ms   20.2%
+   optimizer           13.4 ms    6.6%
+   attention            9.3 ms    4.6%
+   memcpy/memset        0.7 ms    0.3%
+top kernels:
+      41.49 ms  x219   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      38.50 ms  x639   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn
+      22.51 ms  x216   ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+      17.86 ms  x108   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      13.42 ms  x42    _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+       8.27 ms  x324   _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloa
+       7.66 ms  x756   _tile_dw_kernel
+       6.61 ms  x108   cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_26_64x64x128_1x4
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.1, SMs=80):
+   weight     shape            tiles  active  active/SMs
+   q_proj     2048x2048          256      26        0.33
+   k_proj     256x2048            32       3        0.04
+   v_proj     256x2048            32       3        0.04
+   o_proj     2048x2048          256      26        0.33
+   gate_proj  11008x2048        1376     138        1.73
+   up_proj    11008x2048        1376     138        1.73
+   down_proj  2048x11008        1376     138        1.73
+
+saved results\night\rtx-4080-super\20261204-203527\grouped_qwen3b\rtx-4080-super\20261204-213817\rep01\qwen2.5-3b\step_sparse_dw_fused_d0.1.json
