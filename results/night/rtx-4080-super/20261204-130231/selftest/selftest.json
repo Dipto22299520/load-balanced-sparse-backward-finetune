@@ -1,0 +1,143 @@
+{
+  "failed": 0,
+  "results": {
+    "test_backward_depth": {
+      "status": "PASS",
+      "detail": {
+        "full": 58,
+        "full+ckpt": 82,
+        "dx_only": 29,
+        "dx_only+ckpt": 53,
+        "top_k": 15,
+        "top_k+ckpt": 21,
+        "masked": 54,
+        "masked+ckpt": 78,
+        "dense_linears": 54,
+        "dense_linears+ckpt": 78,
+        "sparse_dw": 26,
+        "sparse_dw+ckpt": 54
+      },
+      "seconds": 1.3
+    },
+    "test_masked_gradients": {
+      "status": "PASS",
+      "detail": {
+        "weights_checked": 28,
+        "tiles_per_weight_example": {
+          "weight": "q_proj",
+          "shape": [
+            256,
+            256
+          ],
+          "tiles_per_weight": 16,
+          "active_per_weight": 4,
+          "n_weights": 4,
+          "active_vs_sms": 0.06
+        }
+      },
+      "seconds": 0.2
+    },
+    "test_matched_baseline": {
+      "status": "PASS",
+      "detail": {
+        "trainable_tensors": 28,
+        "weight_decay": 0.0
+      },
+      "seconds": 0.1
+    },
+    "test_sparse_optimizer": {
+      "status": "PASS",
+      "detail": {
+        "weights": 28,
+        "state_vs_dense": 0.25,
+        "active_elements_moved": 982004
+      },
+      "seconds": 0.2
+    },
+    "test_sparse_dw": {
+      "status": "PASS",
+      "detail": {
+        "max_rel_err_fp32": 7.12e-07,
+        "max_rel_err_bf16": 0.0,
+        "active_elements_moved": 983040
+      },
+      "seconds": 0.3
+    },
+    "test_fused_kernel": {
+      "status": "PASS",
+      "detail": {
+        "device": "cuda",
+        "dtypes": [
+          "bfloat16"
+        ],
+        "checks": 24,
+        "max_rel_err": 0.00301
+      },
+      "seconds": 0.4
+    },
+    "test_sparse_dw_fused": {
+      "status": "PASS",
+      "detail": {
+        "max_rel_err_vs_sparse_dw": 0.0,
+        "tuned_configs": 15
+      },
+      "seconds": 0.2
+    },
+    "test_lora_bf16": {
+      "status": "PASS",
+      "detail": {
+        "adapter_dtype": "torch.bfloat16"
+      },
+      "seconds": 0.1
+    },
+    "test_profiler_breakdown": {
+      "status": "PASS",
+      "detail": {
+        "kernel_ms": 3.16,
+        "busy": 0.285,
+        "sdpa": "cudnn"
+      },
+      "seconds": 5.6
+    },
+    "test_spill_check": {
+      "status": "PASS",
+      "detail": {
+        "exit_code": 3
+      },
+      "seconds": 0.0
+    },
+    "test_tilebench": {
+      "status": "PASS",
+      "detail": {
+        "active_tiles": [
+          240,
+          480
+        ],
+        "max_rel_err": 0.00338
+      },
+      "seconds": 0.1
+    },
+    "test_arch_supported": {
+      "status": "PASS",
+      "detail": {
+        "cases": 6
+      },
+      "seconds": 0.0
+    },
+    "test_report_verdicts": {
+      "status": "PASS",
+      "detail": {
+        "cases": 7
+      },
+      "seconds": 0.5
+    },
+    "test_attention_backend": {
+      "status": "PASS",
+      "detail": {
+        "auto_backend": "cudnn",
+        "warning": null
+      },
+      "seconds": 0.7
+    }
+  }
+}

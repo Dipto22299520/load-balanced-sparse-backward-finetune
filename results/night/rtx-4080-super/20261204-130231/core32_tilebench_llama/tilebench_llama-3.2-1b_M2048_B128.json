@@ -1,0 +1,339 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "sms": 80,
+  "model": "meta-llama/Llama-3.2-1B",
+  "layers": 16,
+  "shapes": [
+    [
+      "q_proj",
+      2048,
+      2048
+    ],
+    [
+      "k_proj",
+      512,
+      2048
+    ],
+    [
+      "v_proj",
+      512,
+      2048
+    ],
+    [
+      "o_proj",
+      2048,
+      2048
+    ],
+    [
+      "gate_proj",
+      8192,
+      2048
+    ],
+    [
+      "up_proj",
+      8192,
+      2048
+    ],
+    [
+      "down_proj",
+      2048,
+      8192
+    ]
+  ],
+  "tokens": 2048,
+  "block": 128,
+  "reps": 30,
+  "versions": {
+    "python": "3.12.10",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "cublas": "12.8.4",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": "3.6.0"
+  },
+  "timestamp": "2026-12-04T15:45:12",
+  "rows": [
+    {
+      "density": 0.01,
+      "active_tiles": 608,
+      "active_frac": 0.01024,
+      "dense_ms": 39.24479866027832,
+      "ideal_ms": 0.4017517104231078,
+      "per_weight_ms": 1.7223680019378662,
+      "pooled_layer_ms": 1.0250720381736755,
+      "pooled_all_ms": 0.984063982963562,
+      "gathers_ms": 2.362064003944397,
+      "sparse_dw_ms": 3.898368000984192,
+      "launches": {
+        "per_weight": 112,
+        "pooled_layer": 16,
+        "pooled_all": 1
+      },
+      "gathered_gib": 0.59,
+      "max_rel_err": 0.00296,
+      "fused_ms": 2.3383039236068726,
+      "fused_split_ms": 2.6634559631347656,
+      "fused_max_rel_err": 0.00296
+    },
+    {
+      "density": 0.05,
+      "active_tiles": 2960,
+      "active_frac": 0.04984,
+      "dense_ms": 39.24479866027832,
+      "ideal_ms": 1.9558964849546039,
+      "per_weight_ms": 5.367983818054199,
+      "pooled_layer_ms": 4.90172815322876,
+      "pooled_all_ms": 4.752384185791016,
+      "gathers_ms": 6.724607944488525,
+      "sparse_dw_ms": 11.504032135009766,
+      "launches": {
+        "per_weight": 112,
+        "pooled_layer": 16,
+        "pooled_all": 1
+      },
+      "gathered_gib": 2.89,
+      "max_rel_err": 0.00272,
+      "fused_ms": 3.7908480167388916,
+      "fused_split_ms": 3.7934080362319946,
+      "fused_max_rel_err": 0.00272
+    },
+    {
+      "density": 0.1,
+      "active_tiles": 5920,
+      "active_frac": 0.09968,
+      "dense_ms": 39.24479866027832,
+      "ideal_ms": 3.9117929699092078,
+      "per_weight_ms": 10.305952072143555,
+      "pooled_layer_ms": 9.556303977966309,
+      "pooled_all_ms": 9.481696128845215,
+      "gathers_ms": 13.182464122772217,
+      "sparse_dw_ms": 22.87273597717285,
+      "launches": {
+        "per_weight": 112,
+        "pooled_layer": 16,
+        "pooled_all": 1
+      },
+      "gathered_gib": 5.78,
+      "max_rel_err": 0.00263,
+      "fused_ms": 6.106688022613525,
+      "fused_split_ms": 6.179839849472046,
+      "fused_max_rel_err": 0.00263
+    }
+  ],
+  "fused": {
+    "available": true,
+    "why_not": null,
+    "configs": [
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 1,
+        "split_mode": "1",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 3,
+        "split": 1,
+        "ms": 0.0366,
+        "candidates": 9
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 1,
+        "split_mode": "auto",
+        "BM": 64,
+        "BK": 32,
+        "warps": 4,
+        "stages": 4,
+        "split": 1,
+        "ms": 0.0328,
+        "candidates": 27
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 3,
+        "split_mode": "1",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 3,
+        "split": 1,
+        "ms": 0.0346,
+        "candidates": 9
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 3,
+        "split_mode": "auto",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 3,
+        "split": 1,
+        "ms": 0.0328,
+        "candidates": 27
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 6,
+        "split_mode": "1",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 3,
+        "split": 1,
+        "ms": 0.0297,
+        "candidates": 9
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 6,
+        "split_mode": "auto",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 4,
+        "split": 1,
+        "ms": 0.0317,
+        "candidates": 27
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 10,
+        "split_mode": "1",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 3,
+        "split": 1,
+        "ms": 0.0297,
+        "candidates": 9
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 10,
+        "split_mode": "auto",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 3,
+        "split": 1,
+        "ms": 0.0276,
+        "candidates": 27
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 13,
+        "split_mode": "1",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 4,
+        "split": 1,
+        "ms": 0.0265,
+        "candidates": 9
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 13,
+        "split_mode": "auto",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 4,
+        "split": 1,
+        "ms": 0.0316,
+        "candidates": 23
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 26,
+        "split_mode": "1",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 3,
+        "split": 1,
+        "ms": 0.0317,
+        "candidates": 9
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 26,
+        "split_mode": "auto",
+        "BM": 64,
+        "BK": 64,
+        "warps": 4,
+        "stages": 3,
+        "split": 1,
+        "ms": 0.0317,
+        "candidates": 18
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 51,
+        "split_mode": "1",
+        "BM": 64,
+        "BK": 32,
+        "warps": 4,
+        "stages": 4,
+        "split": 1,
+        "ms": 0.0461,
+        "candidates": 9
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 51,
+        "split_mode": "auto",
+        "BM": 64,
+        "BK": 32,
+        "warps": 4,
+        "stages": 4,
+        "split": 1,
+        "ms": 0.0461,
+        "candidates": 27
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 102,
+        "split_mode": "1",
+        "BM": 64,
+        "BK": 32,
+        "warps": 4,
+        "stages": 4,
+        "split": 1,
+        "ms": 0.084,
+        "candidates": 9
+      },
+      {
+        "block": 128,
+        "tokens": 2048,
+        "tiles": 102,
+        "split_mode": "auto",
+        "BM": 64,
+        "BK": 32,
+        "warps": 4,
+        "stages": 4,
+        "split": 1,
+        "ms": 0.0829,
+        "candidates": 27
+      }
+    ]
+  }
+}
