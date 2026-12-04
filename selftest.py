@@ -13,6 +13,9 @@ What the Phase 0 numbers depend on, checked one by one:
   3b. sparse_opt (optimizer state only for active tiles) matches masked mode's update bit for bit
   3c. sparse_dw computes no dense dW, its compact tile gradients match the dense masked dW, and its
       update matches dense AdamW on those gradients bit for bit
+  3d. the fused Triton tile kernel (tile_kernels.py) matches an fp32 reference (GPU: bf16; no GPU:
+      Triton's CPU interpreter, fp16/fp32). Skipped without Triton.
+  3e. sparse_dw_fused end to end: no dense dW, tile gradients match sparse_dw's (GPU only)
   4. LoRA adapters are bf16 (no fp32 matmuls)
   5. the profiler breakdown is not empty and does not count annotations
   6. using more memory than was free exits with the out-of-memory code
@@ -301,6 +304,62 @@ def test_sparse_dw():
     return out
 
 
+def test_fused_kernel():
+    """tile_kernels' fused Triton kernel gives the same tiles as an fp32 reference: token counts that
+    are not a multiple of the K step, split-K, tile sizes 32-256, shuffled visiting order. GPU: bf16
+    with the tuned configs. No GPU: Triton's CPU interpreter in a subprocess, fp16 and fp32 (the
+    interpreter mishandles bf16 loads; the GPU run checks bf16)."""
+    try:
+        import triton  # noqa: F401
+    except ImportError:
+        raise SkipTest('Triton is not installed (Windows: pip install "triton-windows<3.7")') from None
+    if CUDA:
+        import tile_kernels
+        return tile_kernels.self_check("cuda", (torch.bfloat16,))
+    code = ("import json, torch, tile_kernels as t; "
+            "print('RESULT', json.dumps(t.self_check('cpu', (torch.float16, torch.float32))))")
+    p = subprocess.run([sys.executable, "-c", code], cwd=HERE, capture_output=True, text=True, timeout=900,
+                       env=dict(os.environ, TRITON_INTERPRET="1"))
+    assert p.returncode == 0, f"interpreter check failed:\n{p.stdout[-2000:]}\n{p.stderr[-3000:]}"
+    line = [x for x in p.stdout.splitlines() if x.startswith("RESULT ")][-1]
+    return json.loads(line[len("RESULT "):])
+
+
+def test_sparse_dw_fused():
+    """sparse_dw_fused end to end (GPU, bf16): the frozen weights get no dense dW, backward runs only
+    the dX matmuls, the tile gradients match sparse_dw's (cuBLAS) to bf16 rounding, and one TileAdamW
+    step keeps W and the tile parameters in sync."""
+    if not CUDA:
+        raise SkipTest("needs a CUDA GPU (test_fused_kernel checks the kernel itself on CPU)")
+    import tile_kernels
+    ok, why = tile_kernels.available()
+    if not ok:
+        raise SkipTest(why)
+    ref, _, _ = build(mode="sparse_dw", block=64)
+    model, a, _ = build(mode="sparse_dw_fused", block=64)
+    ids = ids_for(model)
+    ref(input_ids=ids, labels=ids).loss.backward()
+    loss = model(input_ids=ids, labels=ids).loss
+    with CountLinearMatmuls() as c:
+        loss.backward()
+    n_lin = sum(isinstance(x, nn.Linear) for x in ps.decoder_layers(model).modules())
+    assert c.n == n_lin - 2, f"{c.n} dense matmuls in backward, expected {n_lin - 2} (dX only)"
+    worst = 0.0
+    for (W, rows, cols, B), p, q in zip(model._block_tiles, model._tile_params, ref._tile_params):
+        assert W.grad is None and not W.requires_grad, "a frozen weight got a dense gradient"
+        assert p.grad is not None and p.grad.shape == q.grad.shape, "missing or misshaped tile gradient"
+        worst = max(worst, ((p.grad.float() - q.grad.float()).abs().max()
+                            / q.grad.float().abs().max().clamp_min(1e-12)).item())
+    assert worst < 1e-2, f"fused tile gradients differ from sparse_dw's by {worst:.2e} (limit 1e-2)"
+    opt = ps.make_optimizer(model, a, DEV)
+    assert isinstance(opt, ps.TileAdamW), f"sparse_dw_fused got {type(opt).__name__}"
+    opt.step()
+    for (W, rows, cols, B), p in zip(model._block_tiles, model._tile_params):
+        to, ti = W.shape[0] // B, W.shape[1] // B
+        assert torch.equal(W.view(to, B, ti, B)[rows, :, cols, :], p.detach()), "W and its tile parameter disagree"
+    return {"max_rel_err_vs_sparse_dw": float(f"{worst:.2e}"), "tuned_configs": len(tile_kernels.tuned_summary())}
+
+
 def test_lora_bf16():
     m, _, info = build(mode="lora")
     dtypes = {str(p.dtype) for p in m.parameters() if p.requires_grad}
@@ -453,7 +512,7 @@ def test_attention_backend():
 
 
 TESTS = [test_backward_depth, test_masked_gradients, test_matched_baseline, test_sparse_optimizer, test_sparse_dw,
-         test_lora_bf16, test_profiler_breakdown, test_spill_check, test_tilebench, test_arch_supported, test_report_verdicts,
+         test_fused_kernel, test_sparse_dw_fused, test_lora_bf16, test_profiler_breakdown, test_spill_check, test_tilebench, test_arch_supported, test_report_verdicts,
          test_attention_backend]
 
 

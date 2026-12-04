@@ -28,6 +28,10 @@ Modes for `step`:
   sparse_dw
            sparse_opt without the dense dW: frozen weights, and backward computes
            dX plus only the active dW tiles (one batched matmul per weight).
+  sparse_dw_fused
+           sparse_dw with the fused Triton kernel (tile_kernels.py): reads the tiles'
+           X and dY slices in place (no gathered copies) and splits the tokens of
+           weights with few tiles across more programs (load balancing). Needs Triton.
   dense_linears
            dense FT of exactly the weights masked mode trains (every decoder
            nn.Linear weight; embeddings, LM head, norms and biases frozen).
@@ -255,7 +259,8 @@ def probe_sdpa_for_config(cfg, batch, seq_len, dtype):
     return works, {"heads": H, "kv_heads": KV, "head_dim": D, "gqa": KV < H}
 
 
-TILE_MODES = ("masked", "sparse_opt", "sparse_dw")     # modes with a random block mask (density, block)
+TILE_MODES = ("masked", "sparse_opt", "sparse_dw", "sparse_dw_fused")   # random block mask (density, block)
+SPARSE_DW_MODES = ("sparse_dw", "sparse_dw_fused")                       # frozen W, compact tile parameters
 
 
 def maskable_linears(model, B):
@@ -363,11 +368,19 @@ def setup_mode(model, args, sms):
         # The dense dW is still computed; it is just never masked or read outside the active tiles.
         info = attach_block_masks(model, args, sms, hook=False)
 
-    elif args.mode == "sparse_dw":
+    elif args.mode in SPARSE_DW_MODES:
         # masked mode's tiles, sparse_opt's optimizer, and no dense dW at all: the weights are frozen,
-        # and each linear's backward computes dX densely plus only its active dW tiles (tile_dw).
+        # and each linear's backward computes dX densely plus only its active dW tiles (tile_dw, or
+        # the fused Triton kernel for sparse_dw_fused).
+        fused = args.mode == "sparse_dw_fused"
+        if fused:
+            import tile_kernels
+            ok, why = tile_kernels.available()
+            if not ok:
+                print(f"sparse_dw_fused: {why}", file=sys.stderr)
+                sys.exit(EXIT_ENV_PROBLEM)
         info = attach_block_masks(model, args, sms, hook=False)
-        attach_tile_grads(model)
+        attach_tile_grads(model, fused=fused)
 
     elif args.mode == "dense_linears":
         # Same trainable tensors as masked (and the same weight decay, see make_optimizer), no mask.
@@ -422,9 +435,9 @@ class TileGradLinear(torch.autograd.Function):
     autograd delivers its gradient; the forward reads W, which TileAdamW keeps in sync with it."""
 
     @staticmethod
-    def forward(ctx, x, weight, tiles, rows, cols, B, bias):
+    def forward(ctx, x, weight, tiles, rows, cols, B, bias, kernel=None):
         ctx.save_for_backward(x, weight, rows, cols)
-        ctx.B = B
+        ctx.B, ctx.kernel = B, kernel or tile_dw
         return nn.functional.linear(x, weight, bias)
 
     @staticmethod
@@ -434,18 +447,21 @@ class TileGradLinear(torch.autograd.Function):
         if ctx.needs_input_grad[0]:
             gx = gy.matmul(weight)
         if ctx.needs_input_grad[2]:
-            gt = tile_dw(x.reshape(-1, x.shape[-1]), gy.reshape(-1, gy.shape[-1]), rows, cols, ctx.B)
-        return gx, None, gt, None, None, None, None
+            gt = ctx.kernel(x.reshape(-1, x.shape[-1]), gy.reshape(-1, gy.shape[-1]), rows, cols, ctx.B)
+        return gx, None, gt, None, None, None, None, None
 
 
 def _tile_grad_forward(mod, x):
-    return TileGradLinear.apply(x, mod.weight, mod.tile_params, mod.tile_rows, mod.tile_cols, mod.tile_B, mod.bias)
+    return TileGradLinear.apply(x, mod.weight, mod.tile_params, mod.tile_rows, mod.tile_cols, mod.tile_B, mod.bias,
+                                mod.tile_kernel)
 
 
-def attach_tile_grads(model):
+def attach_tile_grads(model, fused=False):
     """sparse_dw: freeze every masked weight and give its module a compact (k, B, B) parameter with
     the active tiles' current values. The module's forward becomes TileGradLinear, so backward
-    computes only those tiles of dW. model._tile_params lines up with model._block_tiles."""
+    computes only those tiles of dW. model._tile_params lines up with model._block_tiles.
+    fused=True (sparse_dw_fused): the tiles come from tile_kernels.tile_dw_fused instead of tile_dw,
+    with the visiting order (row-major) and int32 indices prepared once here."""
     owner = {id(m.weight): m for m in decoder_layers(model).modules() if isinstance(m, nn.Linear)}
     model._tile_params = []
     for W, rows, cols, B in model._block_tiles:
@@ -455,7 +471,12 @@ def attach_tile_grads(model):
         with torch.no_grad():
             p = nn.Parameter(W.view(to, B, ti, B)[rows, :, cols, :].clone())
         mod.register_parameter("tile_params", p)
-        mod.tile_rows, mod.tile_cols, mod.tile_B = rows, cols, B
+        mod.tile_rows, mod.tile_cols, mod.tile_B, mod.tile_kernel = rows, cols, B, None
+        if fused:
+            import tile_kernels
+            mod.tile_rows, mod.tile_cols = rows.to(torch.int32), cols.to(torch.int32)
+            order = tile_kernels.row_major_order(mod.tile_rows, mod.tile_cols, ti)
+            mod.tile_kernel = functools.partial(tile_kernels.tile_dw_fused, order=order)
         mod.forward = functools.partial(_tile_grad_forward, mod)
         model._tile_params.append(p)
 
@@ -506,13 +527,13 @@ def make_optimizer(model, args, device):
     if not params:
         return None
     # masked: decay would move masked-out weights. dense_linears and the tile modes match masked exactly.
-    wd = 0.0 if args.mode in ("masked", "dense_linears", "sparse_opt", "sparse_dw") else 0.01
+    wd = 0.0 if args.mode in ("masked", "dense_linears") + TILE_MODES else 0.01
     kw = {"lr": 1e-5, "weight_decay": wd}
     if device.type == "cuda":
         kw["fused"] = True
     if args.mode == "sparse_opt":
         return TileAdamW(model._block_tiles, **kw)
-    if args.mode == "sparse_dw":
+    if args.mode in SPARSE_DW_MODES:
         return TileAdamW(model._block_tiles, shadows=model._tile_params, **kw)
     return torch.optim.AdamW(params, **kw)
 
@@ -551,7 +572,7 @@ def train_step(model, opt, ids, nvtx=None):
 # ----------------------------------------------------------------------------
 
 ATTN_KEYS = ("flash", "fmha", "attention", "sdpa", "attn")
-MATMUL_KEYS = ("gemm", "cutlass", "xmma", "cublas", "nvjet", "matmul", "gemv", "wgmma",
+MATMUL_KEYS = ("gemm", "cutlass", "xmma", "cublas", "nvjet", "matmul", "gemv", "wgmma", "tile_dw",
                "sm80_", "sm86_", "sm89_", "sm90_", "sm100_", "sm120_", "ampere_", "hopper_")
 OPT_KEYS = ("adam", "multi_tensor", "foreach", "fused_adam")
 
@@ -719,6 +740,9 @@ def cmd_step(args):
         "step_spread": round(max(times) / step_s, 3),
         **info,
     }
+    if args.mode == "sparse_dw_fused":
+        import tile_kernels
+        result["tile_kernel"] = tile_kernels.tuned_summary()
 
     print("\n" + "=" * 72)
     print(f"mode={tag}  model={result['model']}  device={info_gpu['name']} ({sms} SMs)")
@@ -868,8 +892,11 @@ def cmd_tilebench(args):
                     end of backward: plan 6.4 with the largest window)
       gathers       the index_select copies sparse_dw makes before its matmuls
       sparse_dw     tile_dw exactly as sparse_dw runs it: gathers + per-weight matmul
-    The three matmul variants read pre-gathered tiles, so they time the kernels alone. A fused kernel
-    that reads tiles in place would also save the gathers."""
+      fused         tile_kernels.tile_dw_fused per weight, split=1: reads the tiles in place (no gathers)
+      fused+split   the same with split-K load balancing for weights with few tiles (sparse_dw_fused)
+    The three cuBLAS matmul variants read pre-gathered tiles, so they time the kernels alone; the
+    sparse_dw and fused columns are whole paths and compare directly. The fused columns need Triton
+    and also run at densities where the gathered copies do not fit in memory."""
     device = get_device()
     cuda = device.type == "cuda"
     dtype = torch.bfloat16
@@ -923,6 +950,19 @@ def cmd_tilebench(args):
           f"weights | tokens {T} | tile {B} | dense dW {ms_dense:.2f} ms "
           f"({2 * T * total_params / (ms_dense * 1e-3) / 1e12:.1f} TFLOP/s)")
 
+    fused_ok, fused_why = False, ""
+    try:
+        import tile_kernels
+        fused_ok, fused_why = tile_kernels.available()
+        fused_ok = fused_ok and cuda
+    except Exception as ex:                                  # noqa: BLE001  (broken Triton install)
+        fused_why = f"{type(ex).__name__}: {ex}"
+    if not fused_ok:
+        print(f"fused columns skipped: {fused_why or 'needs a CUDA GPU'}")
+
+    def rel_err(got, ref):
+        return ((got.float() - ref).abs().max() / ref.abs().max()).item()
+
     rows = []
     for d in args.densities:
         tiles = []                                     # (layer, weight, tile rows, tile cols, k)
@@ -933,96 +973,143 @@ def cmd_tilebench(args):
                 idx = torch.randperm(to * ti, generator=gen)[:k].to(device)
                 tiles.append((l, w, idx // ti, idx % ti, k))
         K = sum(t[4] for t in tiles)
-        if cuda:
-            # Check before allocating: on Windows an allocation past free VRAM can spill silently into
-            # system RAM instead of failing, and every timing after it would be wrong.
-            torch.cuda.empty_cache()
-            need = (2 * K * B * T + K * B * B) * 2           # A, X and the pooled output, bf16
-            free = torch.cuda.mem_get_info(device)[0]
-            if need > 0.85 * free:
-                msg = f"needs {need / 2**30:.1f} GiB for the gathered tiles, {free / 2**30:.1f} GiB free"
-                print(f"density {d:g}: {msg}, skipped")
-                rows.append({"density": d, "active_tiles": K, "skipped": msg})
-                continue
-        try:
-            A = torch.empty(K, B, T, device=device, dtype=dtype)       # dY tiles, transposed
-            X = torch.empty(K, T, B, device=device, dtype=dtype)
-            spans, off = [], 0
+        frac = K * B * B / total_params
+        row = {"density": d, "active_tiles": K, "active_frac": round(frac, 5), "dense_ms": ms_dense,
+               "ideal_ms": frac * ms_dense}
+        # the active tiles of layer 0's weights, from the dense dW: every variant is checked against them
+        refs = [(gys[0][w].float().t() @ xs[0][w].float()).reshape(o // B, B, i // B, B)[r, :, c, :]
+                for (_, w, r, c, _), (_, o, i) in zip(tiles[:len(shapes)], shapes)]
+        row.update(_tilebench_gathered(args, d, tiles, xs, gys, shapes, refs, bench, rel_err, cuda, device, dtype, L))
+        if fused_ok:
+            fargs = []
             for l, w, r, c, k in tiles:
-                A[off:off + k] = gys[l][w].reshape(T, -1, B).index_select(1, r).permute(1, 2, 0)
-                X[off:off + k] = xs[l][w].reshape(T, -1, B).index_select(1, c).permute(1, 0, 2)
-                spans.append((off, off + k))
-                off += k
-            layer_spans = [(spans[l * len(shapes)][0], spans[(l + 1) * len(shapes) - 1][1]) for l in range(L)]
-
-            # correctness on layer 0: every variant gives the dense dW's active tiles
-            pooled = torch.bmm(A, X)
+                r32, c32 = r.to(torch.int32), c.to(torch.int32)
+                fargs.append((xs[l][w], gys[l][w], r32, c32,
+                              tile_kernels.row_major_order(r32, c32, shapes[w][2] // B)))
             worst = 0.0
-            for (l, w, r, c, k), (a, b) in zip(tiles[:len(shapes)], spans[:len(shapes)]):
-                o, i = shapes[w][1], shapes[w][2]
-                ref = (gys[l][w].float().t() @ xs[l][w].float()).reshape(o // B, B, i // B, B)[r, :, c, :]
-                for got in (torch.bmm(A[a:b], X[a:b]), pooled[a:b], tile_dw(xs[l][w], gys[l][w], r, c, B)):
-                    worst = max(worst, ((got.float() - ref).abs().max() / ref.abs().max()).item())
-            del pooled
+            for (x, gy, r32, c32, od), ref in zip(fargs[:len(shapes)], refs):
+                for split in (1, "auto"):
+                    got = tile_kernels.tile_dw_fused(x, gy, r32, c32, B, order=od, split=split)
+                    worst = max(worst, rel_err(got, ref))
             if worst >= 1e-2:
-                raise SystemExit(f"tilebench: tile dW differs from the dense dW by {worst:.2e} (limit 1e-2)")
+                raise SystemExit(f"tilebench: the fused kernel differs from the dense dW by {worst:.2e} "
+                                 "(limit 1e-2)")
 
-            def per_weight():
-                for a, b in spans:
-                    torch.bmm(A[a:b], X[a:b])
-
-            def pooled_layer():
-                for a, b in layer_spans:
-                    torch.bmm(A[a:b], X[a:b])
-
-            def pooled_all():
-                torch.bmm(A, X)
-
-            def gathers():
-                for l, w, r, c, _ in tiles:
-                    gys[l][w].reshape(T, -1, B).index_select(1, r)
-                    xs[l][w].reshape(T, -1, B).index_select(1, c)
-
-            def sparse_dw_path():
-                for l, w, r, c, _ in tiles:
-                    tile_dw(xs[l][w], gys[l][w], r, c, B)
-
-            frac = K * B * B / total_params
-            row = {"density": d, "active_tiles": K, "active_frac": round(frac, 5), "dense_ms": ms_dense,
-                   "ideal_ms": frac * ms_dense, "per_weight_ms": bench(per_weight),
-                   "pooled_layer_ms": bench(pooled_layer), "pooled_all_ms": bench(pooled_all),
-                   "gathers_ms": bench(gathers), "sparse_dw_ms": bench(sparse_dw_path),
-                   "launches": {"per_weight": len(spans), "pooled_layer": L, "pooled_all": 1},
-                   "gathered_gib": round((A.numel() + X.numel()) * A.element_size() / 2**30, 2),
-                   "max_rel_err": float(f"{worst:.2e}")}
-            del A, X
-        except torch.cuda.OutOfMemoryError:
-            print(f"density {d:g}: out of memory for the pre-gathered tiles ({K} tiles), skipped")
-            A = X = None
-            row = {"density": d, "active_tiles": K, "skipped": "out of memory"}
+            def fused(split):
+                def run():
+                    for x, gy, r32, c32, od in fargs:
+                        tile_kernels.tile_dw_fused(x, gy, r32, c32, B, order=od, split=split)
+                return run
+            row.update({"fused_ms": bench(fused(1)), "fused_split_ms": bench(fused("auto")),
+                        "fused_max_rel_err": float(f"{worst:.2e}")})
+            del fargs
         if cuda:
             torch.cuda.empty_cache()
         rows.append(row)
 
-    eff = lambda r, k: f"{r[k]:.2f} ({100 * r['ideal_ms'] / r[k]:.0f}%)"   # noqa: E731
+    def eff(r, k):
+        if r.get(k) is None:
+            return "n/a"
+        return f"{r[k]:.2f} ({100 * r['ideal_ms'] / r[k]:.0f}%)"
+
+    def ms(r, k):
+        return "n/a" if r.get(k) is None else f"{r[k]:.2f}"
     print(f"\nms per backward; (x%) = ideal / measured, i.e. efficiency against dense matmul speed")
     print(f"{'density':>7} {'tiles':>6} {'ideal':>7} {'per-weight':>13} {'pooled/layer':>13} {'pooled/all':>13} "
-          f"{'gathers':>8} {'sparse_dw':>10}")
+          f"{'gathers':>8} {'sparse_dw':>10} {'fused':>13} {'fused+split':>13}")
     for r in rows:
-        if "skipped" in r:
-            print(f"{r['density']:>7g} {r['active_tiles']:>6} skipped: {r['skipped']}")
-            continue
         print(f"{r['density']:>7g} {r['active_tiles']:>6} {r['ideal_ms']:>7.2f} {eff(r, 'per_weight_ms'):>13} "
-              f"{eff(r, 'pooled_layer_ms'):>13} {eff(r, 'pooled_all_ms'):>13} {r['gathers_ms']:>8.2f} "
-              f"{r['sparse_dw_ms']:>10.2f}")
+              f"{eff(r, 'pooled_layer_ms'):>13} {eff(r, 'pooled_all_ms'):>13} {ms(r, 'gathers_ms'):>8} "
+              f"{ms(r, 'sparse_dw_ms'):>10} {eff(r, 'fused_ms'):>13} {eff(r, 'fused_split_ms'):>13}")
+        if "skipped" in r:
+            print(f"{'':>7} bmm columns skipped: {r['skipped']}")
+    print("per-weight / pooled: cuBLAS bmm on pre-gathered tiles (kernel only). sparse_dw: gathers + per-weight "
+          "bmm. fused: tile_kernels.py, in place, no split. fused+split: the same with split-K load balancing.")
+    if fused_ok:
+        print("fused kernel configs (tuned per tile count):")
+        for t in tile_kernels.tuned_summary():
+            print(f"   tiles {t['tiles']:>6} split mode {t['split_mode']:>4}: BM {t['BM']} BK {t['BK']} "
+                  f"warps {t['warps']} stages {t['stages']} split {t['split']}  {t['ms']} ms")
     os.makedirs(args.out, exist_ok=True)
     name = "tiny" if args.tiny else re.sub(r"[^a-z0-9.]+", "-", args.model.split("/")[-1].lower())
     path = os.path.join(args.out, f"tilebench_{name}_M{T}_B{B}.json")
     with open(path, "w") as f:
         json.dump({"gpu": gname, "sms": sms, "model": "tiny" if args.tiny else args.model, "layers": L,
                    "shapes": shapes, "tokens": T, "block": B, "reps": reps, "versions": versions(),
-                   "timestamp": datetime.now().isoformat(timespec="seconds"), "rows": rows}, f, indent=2)
+                   "timestamp": datetime.now().isoformat(timespec="seconds"), "rows": rows,
+                   "fused": {"available": fused_ok, "why_not": None if fused_ok else fused_why,
+                             "configs": tile_kernels.tuned_summary() if fused_ok else []}}, f, indent=2)
     print(f"\nsaved {path}")
+
+
+def _tilebench_gathered(args, d, tiles, xs, gys, shapes, refs, bench, rel_err, cuda, device, dtype, L):
+    """tilebench's cuBLAS columns: bmm on pre-gathered tiles (per weight, per layer, all at once),
+    the gathers alone, and sparse_dw's tile_dw. Returns the row fields, or {"skipped": why}."""
+    T, B = args.tokens, args.block
+    K = sum(t[4] for t in tiles)
+    if cuda:
+        # Check before allocating: on Windows an allocation past free VRAM can spill silently into
+        # system RAM instead of failing, and every timing after it would be wrong.
+        torch.cuda.empty_cache()
+        need = (2 * K * B * T + K * B * B) * 2           # A, X and the pooled output, bf16
+        free = torch.cuda.mem_get_info(device)[0]
+        if need > 0.85 * free:
+            msg = f"needs {need / 2**30:.1f} GiB for the gathered tiles, {free / 2**30:.1f} GiB free"
+            print(f"density {d:g}: {msg}, bmm columns skipped")
+            return {"skipped": msg}
+    A = X = None
+    try:
+        A = torch.empty(K, B, T, device=device, dtype=dtype)       # dY tiles, transposed
+        X = torch.empty(K, T, B, device=device, dtype=dtype)
+        spans, off = [], 0
+        for l, w, r, c, k in tiles:
+            A[off:off + k] = gys[l][w].reshape(T, -1, B).index_select(1, r).permute(1, 2, 0)
+            X[off:off + k] = xs[l][w].reshape(T, -1, B).index_select(1, c).permute(1, 0, 2)
+            spans.append((off, off + k))
+            off += k
+        layer_spans = [(spans[l * len(shapes)][0], spans[(l + 1) * len(shapes) - 1][1]) for l in range(L)]
+
+        # correctness on layer 0: every variant gives the dense dW's active tiles
+        pooled = torch.bmm(A, X)
+        worst = 0.0
+        for (l, w, r, c, k), (a, b), ref in zip(tiles[:len(shapes)], spans[:len(shapes)], refs):
+            for got in (torch.bmm(A[a:b], X[a:b]), pooled[a:b], tile_dw(xs[l][w], gys[l][w], r, c, B)):
+                worst = max(worst, rel_err(got, ref))
+        del pooled
+        if worst >= 1e-2:
+            raise SystemExit(f"tilebench: tile dW differs from the dense dW by {worst:.2e} (limit 1e-2)")
+
+        def per_weight():
+            for a, b in spans:
+                torch.bmm(A[a:b], X[a:b])
+
+        def pooled_layer():
+            for a, b in layer_spans:
+                torch.bmm(A[a:b], X[a:b])
+
+        def pooled_all():
+            torch.bmm(A, X)
+
+        def gathers():
+            for l, w, r, c, _ in tiles:
+                gys[l][w].reshape(T, -1, B).index_select(1, r)
+                xs[l][w].reshape(T, -1, B).index_select(1, c)
+
+        def sparse_dw_path():
+            for l, w, r, c, _ in tiles:
+                tile_dw(xs[l][w], gys[l][w], r, c, B)
+
+        return {"per_weight_ms": bench(per_weight), "pooled_layer_ms": bench(pooled_layer),
+                "pooled_all_ms": bench(pooled_all), "gathers_ms": bench(gathers),
+                "sparse_dw_ms": bench(sparse_dw_path),
+                "launches": {"per_weight": len(spans), "pooled_layer": L, "pooled_all": 1},
+                "gathered_gib": round((A.numel() + X.numel()) * A.element_size() / 2**30, 2),
+                "max_rel_err": float(f"{worst:.2e}")}
+    except torch.cuda.OutOfMemoryError:
+        print(f"density {d:g}: out of memory for the pre-gathered tiles ({K} tiles), bmm columns skipped")
+        return {"skipped": "out of memory"}
+    finally:
+        del A, X
 
 
 # ----------------------------------------------------------------------------
@@ -1208,6 +1295,8 @@ def _label(r):
     base = {"masked": f"masked {r.get('density'):g}" if r.get("density") is not None else "masked",
             "sparse_opt": f"sparse_opt {r.get('density'):g}" if r.get("density") is not None else "sparse_opt",
             "sparse_dw": f"sparse_dw {r.get('density'):g}" if r.get("density") is not None else "sparse_dw",
+            "sparse_dw_fused": f"sparse_dw_fused {r.get('density'):g}" if r.get("density") is not None
+            else "sparse_dw_fused",
             "top_k": f"top_k {r.get('top_k')}", "lora": f"lora r={r.get('lora_r') or 16}"}.get(m, m)
     return base + (f" [{r['tag']}]" if r.get("tag") else "")
 
@@ -1282,7 +1371,7 @@ def cmd_report(args):
     # --- step table
     if runs:
         order = {"full": 0, "dense_linears": 1, "dx_only": 2, "lora": 3, "top_k": 4, "masked": 5, "sparse_opt": 6,
-                 "sparse_dw": 7}
+                 "sparse_dw": 7, "sparse_dw_fused": 8}
         rows = sorted(runs.items(), key=lambda kv: (order.get(kv[1]["mode"], 9), kv[1].get("density") or 0,
                                                      kv[1].get("top_k") or 0, kv[0]))
         cats = ["matmul", "attention", "optimizer", "other", "memcpy/memset"]
@@ -1331,8 +1420,8 @@ def cmd_report(args):
     if m5 and dx:
         ratios["masked 0.05 / dx_only"] = m5["step_ms_median"] / dx["step_ms_median"]
     # sparse_opt: masked mode with AdamW state and update only for the active tiles.
-    # sparse_dw: sparse_opt without the dense dW.
-    for r in sorted((r for r in untagged.values() if r["mode"] in ("sparse_opt", "sparse_dw")
+    # sparse_dw: sparse_opt without the dense dW. sparse_dw_fused: the same with the fused kernel.
+    for r in sorted((r for r in untagged.values() if r["mode"] in ("sparse_opt",) + SPARSE_DW_MODES
                      and r.get("density") is not None), key=lambda r: (r["mode"], r["density"])):
         same = next((x for x in masked if abs(x["density"] - r["density"]) < 1e-9), None)
         if same:
@@ -1529,7 +1618,7 @@ def main():
     s.add_argument("--model", default="meta-llama/Llama-3.2-1B")
     s.add_argument("--tiny", action="store_true", help="random tiny Llama, no download (smoke test)")
     s.add_argument("--mode", default="full", choices=["full", "dx_only", "lora", "top_k", "masked", "dense_linears",
-                                                         "sparse_opt", "sparse_dw"])
+                                                         "sparse_opt", "sparse_dw", "sparse_dw_fused"])
     s.add_argument("--batch", type=int, default=2)
     s.add_argument("--seq-len", type=int, default=1024)
     s.add_argument("--dtype", default="bf16", choices=["bf16", "fp32"])

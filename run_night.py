@@ -6,6 +6,7 @@ run_night.py - an unattended night of measurements (default: no new job starts a
   python run_night.py --hours 9       # a longer budget (more core rounds at the end)
   python run_night.py --dry-run       # print the plan and the estimated times, run nothing
   python run_night.py --smoke         # 2-minute check of the driver on the tiny model
+  python run_night.py --plan fused --hours 3     # the fused tile kernel study (~2.2 h + core rounds)
 
 Jobs run one after another in priority order, each as its own process. A job that fails is logged
 and the night goes on. After the main plan, "core" rounds (a tilebench and the paired 5% comparison
@@ -48,6 +49,8 @@ SELFTEST = os.path.join(HERE, "selftest.py")
 LLAMA, QWEN, QWEN3B = "meta-llama/Llama-3.2-1B", "Qwen/Qwen2.5-1.5B", "Qwen/Qwen2.5-3B"
 WIDE = ["0.005", "0.01", "0.02", "0.05", "0.1", "0.2"]
 PAIR_ARMS = ["dx_only", "dense_linears", "lora", "masked", "sparse_opt", "sparse_dw"]
+FUSED_ARMS = ["dx_only", "dense_linears", "lora", "masked", "sparse_dw", "sparse_dw_fused"]
+NO_MASK_ARMS = ["dx_only", "lora", "sparse_dw", "sparse_dw_fused"]      # fits where the dense dW does not
 # Runs that fit just under the free VRAM on a 16 GB Windows card (README, "Out of memory").
 SPILL_OK = {"LBSB_SPILL_MARGIN": "1.0"}
 
@@ -70,8 +73,10 @@ def sparse(name, model, batch, repeats, minutes, extra=(), env=None, core=False,
                minutes, "sparse", env=env, core=core, what=what)
 
 
-def plan(smoke):
+def plan(smoke, which="night"):
     """(main jobs in priority order, core(i) -> the jobs of core round i)."""
+    if which == "fused":
+        return plan_fused(smoke)
     if smoke:
         main = [Job("selftest", [PY, SELFTEST], 1, "selftest", what="self-test"),
                 tilebench("tilebench_tiny", "tiny", 128, 64, ["0.1", "0.25"], minutes=1),
@@ -95,7 +100,7 @@ def plan(smoke):
                 tilebench(f"{tag}_qwen_M1024_B64", QWEN, 1024, 64)]
 
     main = [
-        Job("selftest", [PY, SELFTEST], 1, "selftest", what="self-test (12 checks)"),
+        Job("selftest", [PY, SELFTEST], 1, "selftest", what="self-test"),
         *tb_round("tb1"),
         sparse("llama_wide", LLAMA, 2, 10, 70,
                ["--densities", *WIDE, "--arms", "dx_only", "dense_linears", "full", *PAIR_ARMS[2:]],
@@ -122,6 +127,53 @@ def plan(smoke):
         return [tilebench(f"core{i:02d}_tilebench_llama", LLAMA, 2048, densities=["0.01", "0.05", "0.1"],
                           minutes=1, core=True),
                 sparse(f"core{i:02d}_pair_llama", LLAMA, 2, 2, 5, ["--densities", "0.05", "--arms", *PAIR_ARMS],
+                       core=True, what="Llama 5% paired comparison (drift check)")]
+    return main, core
+
+
+def plan_fused(smoke):
+    """The fused tile kernel (sparse_dw_fused, tile_kernels.py) against the cuBLAS path and LoRA."""
+    if smoke:
+        main = [Job("selftest", [PY, SELFTEST], 2, "selftest", what="self-test"),
+                tilebench("tilebench_tiny", "tiny", 128, 64, ["0.1", "0.25"], minutes=1),
+                sparse("fused_tiny", "tiny", 2, 1, 1, ["--steps", "2", "--warmup", "1", "--densities", "0.25",
+                                                     "--arms", *FUSED_ARMS], what="fused study, tiny")]
+
+        def core(i):
+            return [sparse(f"core{i:02d}_pair", "tiny", 2, 1, 1, ["--steps", "2", "--warmup", "1", "--densities",
+                                                                  "0.05", "--arms", *FUSED_ARMS], core=True,
+                           what="paired 5% comparison, tiny")]
+        return main, core
+
+    def tb_round(tag):
+        return [tilebench(f"{tag}_llama_M2048_B128", LLAMA, 2048, minutes=3),
+                tilebench(f"{tag}_llama_M2048_B64", LLAMA, 2048, 64, minutes=3),
+                tilebench(f"{tag}_qwen_M1024_B128", QWEN, 1024, minutes=3)]
+
+    dens3 = ["--densities", "0.01", "0.05", "0.1"]
+    main = [
+        Job("selftest", [PY, SELFTEST], 4, "selftest", what="self-test (first Triton compiles)"),
+        *tb_round("tb1"),
+        tilebench("tb1_llama_M1024_B128", LLAMA, 1024, minutes=2),
+        tilebench("tb1_llama_M4096_B128", LLAMA, 4096, minutes=3),
+        sparse("fused_llama", LLAMA, 2, 5, 45, ["--densities", *WIDE, "--arms", *FUSED_ARMS],
+               what="Llama, 6 densities 0.5-20%: fused vs cuBLAS sparse_dw vs LoRA, 5 repeats"),
+        sparse("fused_qwen_b2", QWEN, 2, 4, 15, [*dens3, "--arms", *NO_MASK_ARMS], env=SPILL_OK,
+               what="Qwen-1.5B batch 2 (GPU-bound, unlike batch 1), 4 repeats"),
+        sparse("fused_qwen_b1", QWEN, 1, 3, 8, [*dens3, "--arms", *NO_MASK_ARMS], env=SPILL_OK,
+               what="Qwen-1.5B batch 1 (CPU-bound: fewer launches with the fused kernel?), 3 repeats"),
+        sparse("fused_qwen3b", QWEN3B, 1, 4, 22, [*dens3, "--arms", *NO_MASK_ARMS], env=SPILL_OK,
+               what="Qwen-3B batch 1, 4 repeats"),
+        sparse("fused_llama_block64", LLAMA, 2, 3, 11, [*dens3, "--block", "64", "--arms", "dx_only",
+                                                        "dense_linears", "masked", "sparse_dw", "sparse_dw_fused"],
+               what="Llama, 64x64 tiles: does reading in place rescue small tiles?"),
+        *tb_round("tb2"),
+    ]
+
+    def core(i):
+        return [tilebench(f"core{i:02d}_tilebench_llama", LLAMA, 2048, densities=["0.01", "0.05", "0.1"],
+                          minutes=2, core=True),
+                sparse(f"core{i:02d}_pair_llama", LLAMA, 2, 2, 5, ["--densities", "0.05", "--arms", *FUSED_ARMS],
                        core=True, what="Llama 5% paired comparison (drift check)")]
     return main, core
 
@@ -220,15 +272,21 @@ def tilebench_table(jd):
         dense = next((x["dense_ms"] for x in r["rows"] if "dense_ms" in x), None)
         L += [f"{r['gpu']} | {r['model']} | tokens {r['tokens']} | tile {r['block']} | dense dW "
               + (f"{dense:.2f} ms" if dense else "n/a"), "",
-              "| density | tiles | ideal ms | per-weight | pooled/layer | pooled/all | gathers ms | sparse_dw ms |",
-              "|---:|---:|---:|---:|---:|---:|---:|---:|"]
+              "| density | tiles | ideal ms | per-weight | pooled/layer | pooled/all | gathers ms | sparse_dw ms "
+              "| fused | fused+split |",
+              "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for x in r["rows"]:
-            if "skipped" in x:
-                L.append(f"| {x['density']:g} | {x['active_tiles']} | skipped: {x['skipped']} | | | | | |")
+            e = lambda k: "n/a" if x.get(k) is None else f"{x[k]:.2f} ({100 * x['ideal_ms'] / x[k]:.0f}%)"  # noqa: E731,B023
+            m = lambda k: "n/a" if x.get(k) is None else f"{x[k]:.2f}"                                    # noqa: E731,B023
+            if "skipped" in x and "fused_ms" not in x:
+                L.append(f"| {x['density']:g} | {x['active_tiles']} | skipped: {x['skipped']} | | | | | | | |")
                 continue
-            e = lambda k: f"{x[k]:.2f} ({100 * x['ideal_ms'] / x[k]:.0f}%)"   # noqa: E731,B023
             L.append(f"| {x['density']:g} | {x['active_tiles']} | {x['ideal_ms']:.2f} | {e('per_weight_ms')} | "
-                     f"{e('pooled_layer_ms')} | {e('pooled_all_ms')} | {x['gathers_ms']:.2f} | {x['sparse_dw_ms']:.2f} |")
+                     f"{e('pooled_layer_ms')} | {e('pooled_all_ms')} | {m('gathers_ms')} | {m('sparse_dw_ms')} | "
+                     f"{e('fused_ms')} | {e('fused_split_ms')} |")
+        skipped = [f"{x['density']:g}" for x in r["rows"] if "skipped" in x and "fused_ms" in x]
+        if skipped:
+            L.append(f"\ncuBLAS columns skipped at density {', '.join(skipped)} (gathered tiles do not fit).")
         L.append("")
     return "\n".join(L) if L else "no tilebench result"
 
@@ -266,12 +324,15 @@ def core_series(entries):
                 if x:
                     r["per-weight eff"] = x["ideal_ms"] / x["per_weight_ms"]
                     r["pooled/all eff"] = x["ideal_ms"] / x["pooled_all_ms"]
+                    if x.get("fused_split_ms"):
+                        r["fused+split eff"] = x["ideal_ms"] / x["fused_split_ms"]
         else:
             for p in glob.glob(os.path.join(e["dir"], "*", "*", "summary.json")):
                 s = json.load(open(p))
                 for mod in s.get("models", {}).values():
                     rat = mod.get("ratios", {}).get("0.05", {})
-                    for k in ("sparse_dw / masked", "sparse_dw / dx_only", "sparse_dw / lora"):
+                    for k in ("sparse_dw / masked", "sparse_dw / dx_only", "sparse_dw / lora",
+                              "sparse_dw_fused / dx_only", "sparse_dw_fused / lora"):
                         if rat.get(k):
                             r[k] = rat[k]["mean"]
                     dx = mod.get("arms", {}).get("dx_only", {}).get("step_ms")
@@ -280,7 +341,8 @@ def core_series(entries):
     if not rounds:
         return []
     keys = ["dx_only ms", "sparse_dw / masked", "sparse_dw / dx_only", "sparse_dw / lora", "per-weight eff",
-            "pooled/all eff"]
+            "pooled/all eff", "sparse_dw_fused / dx_only", "sparse_dw_fused / lora", "fused+split eff"]
+    keys = [k for k in keys if any(k in r for r in rounds.values())]
     L = ["## Core rounds (Llama-3.2-1B, density 0.05): drift and noise over the night", "",
          "| round | start | " + " | ".join(keys) + " |", "|---:|---|" + "---:|" * len(keys)]
     for i, r in sorted(rounds.items()):
@@ -331,10 +393,17 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print the plan and estimated times only")
     ap.add_argument("--smoke", action="store_true", help="tiny model, a couple of minutes: checks the driver")
     ap.add_argument("--no-core", action="store_true", help="stop after the main plan")
+    ap.add_argument("--plan", default="night", choices=["night", "fused"],
+                    help="night: the full study (default). fused: the fused tile kernel (needs Triton)")
     ap.add_argument("--out", default=os.path.join("results", "night"))
     args = ap.parse_args()
     hours = args.hours if args.hours is not None else (0.02 if args.smoke else 7.0)
-    main_jobs, core = plan(args.smoke)
+    main_jobs, core = plan(args.smoke, args.plan)
+    if args.plan == "fused" and not args.dry_run:
+        import tile_kernels
+        ok, why = tile_kernels.available()
+        if not ok:
+            sys.exit(f"--plan fused needs the fused kernel: {why}")
 
     if args.dry_run:
         t = 0

@@ -12,6 +12,7 @@ active tiles compared with the GPU's SM count.
 | `run_overnight.py` | Long validation: self-test, then many repeats of the sweep, plus variants |
 | `run_sparse_opt.py` | Next step: how much a tile-sparse optimizer and a sparse dW recover (section 7) |
 | `run_night.py` | An unattended night (7 h): every study above in priority order, then drift rounds (section 7) |
+| `tile_kernels.py` | The fused Triton tile dW kernel behind `sparse_dw_fused` (section 7). Needs Triton |
 | `requirements.txt` | Pinned Python packages (install PyTorch separately, see below) |
 
 ---
@@ -42,6 +43,14 @@ pip install -r requirements.txt
 
 If `nvidia-smi` shows a driver older than 570, the cu128 wheel may not see the GPU. In that case,
 install an older CUDA variant of the same torch version from pytorch.org (for example cu126).
+
+**Triton** (only for `sparse_dw_fused`). On Linux it comes with the PyTorch wheel. On Windows install
+the community build that matches torch 2.10, which bundles its own compiler and CUDA headers:
+```powershell
+pip install -U "triton-windows<3.7"
+python -c "import tile_kernels as t; print(t.available())"      # (True, 'Triton 3.6...')
+```
+Everything else runs without it; the fused self-tests are then skipped.
 
 **Model access.** `meta-llama/Llama-3.2-1B` is gated. Accept the license on its Hugging Face page
 with your account, create a read token, then run:
@@ -130,7 +139,7 @@ real per-weight tile counts of each masked run.
 ### Self-test and overnight validation
 
 ```bash
-python selftest.py          # 12 correctness checks on a tiny model, about 15 s on a GPU
+python selftest.py          # 14 correctness checks on a tiny model, about 15 s on a GPU (+ Triton compiles)
 python run_overnight.py     # self-test, then Phase 0 repeated many times on each model, then variants
 ```
 `selftest.py` checks what the numbers depend on:
@@ -139,6 +148,9 @@ python run_overnight.py     # self-test, then Phase 0 repeated many times on eac
 - that `dense_linears` trains exactly the tensors masked mode trains, with the same optimizer settings
 - that `sparse_opt` gives masked mode's update bit for bit
 - that `sparse_dw` computes no dense dW, and that its tile gradients match the dense masked dW
+- that the fused Triton kernel matches an fp32 reference (uneven token counts, split-K, tile sizes
+  32-256, any visiting order), and that `sparse_dw_fused` gives `sparse_dw`'s tile gradients. Without
+  a GPU the kernel runs in Triton's CPU interpreter (fp16 / fp32; the interpreter mishandles bf16)
 - that LoRA adapters are bf16
 - that the profiler doesn't double-count
 - spill detection
@@ -222,9 +234,23 @@ Phase 0 showed that masked sparse FT costs about 1.45x the dx_only floor. Two mo
 |---|---|
 | `sparse_opt` | AdamW state and update only for the active tiles (`TileAdamW`), no mask hook. Same update bit for bit. The dense dW is still computed. |
 | `sparse_dw` | `sparse_opt`, plus no dense dW: the weights are frozen, and each linear's backward computes dX densely and only its active dW tiles, as one batched cuBLAS matmul per weight. |
+| `sparse_dw_fused` | `sparse_dw` with the fused Triton kernel in `tile_kernels.py` (needs Triton, see section 1). |
 
 `sparse_dw` is the reference for the sparse W-pass. It has no pooling across weights and no load
 balancing, so the step time it reaches limits what those can still add.
+
+**Why the fused kernel.** On the 4080 Super, `sparse_dw` at 5% density adds 14.9 ms per step over
+dx_only. Of that, 5.7 ms is the gathers (index_select copies of every active tile's X and dY slices,
+3 GB per step), 3.3 ms the batched matmul and 2.7 ms the tile optimizer. The matmul on private copies
+is also memory-bound: each tile reads its own T x B slices, B/2 FLOP per byte, which caps it at ~41%
+of dense speed for 128x128 tiles (~21% for 64x64) whatever the pooling. `tile_kernels.py` instead:
+- reads each tile's slices **in place** from X and dY: no copies, and tiles that share a tile row or
+  column read the same addresses, so the L2 cache can serve repeats (row-major visiting order)
+- **splits the tokens** (split-K) of weights with too few tiles to fill the GPU, and sums the partial
+  results afterwards: the load balancing. `choose_split` picks the split count from a wave model
+- **tunes** its block shape, K step, warps and pipeline stages on first use for each (tile size,
+  tokens, tile count), on the real inputs. It allocates nothing extra, so the spill check is unaffected.
+  The chosen configs are saved in `step_*.json` (`tile_kernel`) and in the tilebench JSON.
 
 ```bash
 python run_sparse_opt.py                 # Llama-3.2-1B + Qwen2.5-1.5B, batch 2, 3 repeats, ~1 h
@@ -256,11 +282,14 @@ python profile_step.py tilebench --model Qwen/Qwen2.5-1.5B --tokens 1024
 | `pooled/all` | one batched matmul over every tile in the model (the W-pass deferred to the end of backward) |
 | `gathers` | the tile copies `sparse_dw` makes before its matmuls |
 | `sparse_dw` | gathers plus per-weight matmuls, exactly as `sparse_dw` runs them |
+| `fused` | the fused kernel per weight, in place, no split (needs Triton) |
+| `fused+split` | the same with split-K load balancing, as `sparse_dw_fused` runs it |
 
-The matmul columns read pre-gathered tiles, so they time the kernels alone. The percentage is
-ideal / measured. If pooling alone reaches close to 100%, balancing needs no custom kernel. The
-remaining cost is then the gathers, which a kernel that reads tiles in place avoids. Each variant is
-checked against the dense dW before it is timed.
+The cuBLAS matmul columns read pre-gathered tiles, so they time the kernels alone; `sparse_dw`,
+`fused` and `fused+split` are whole paths and compare directly. The percentage is ideal / measured.
+`fused` against `fused+split` is what load balancing is worth. The fused columns also run at
+densities where the gathered copies don't fit in memory. Each variant is checked against the dense dW
+before it is timed.
 
 **A whole night in one command.** `run_night.py` queues the studies in priority order, each job in its
 own process, and keeps going when one fails:
@@ -273,6 +302,13 @@ over the night. Windows is kept awake, and nvidia-smi logs clocks, temperature, 
 processes on the GPU. Everything lands in `results/night/<gpu>/<time>/`; read `night_summary.md`
 first. `--dry-run` prints the plan with time estimates, and `--smoke` checks the driver on the tiny
 model in about 2 minutes. Ctrl+C stops it and keeps what has finished.
+
+**The fused kernel study.** `python run_night.py --plan fused --hours 3` (about 2.2 h, then drift
+rounds until the budget) runs the self-test, tilebench with the fused columns, then
+`sparse_dw_fused` against `sparse_dw`, masked and LoRA: Llama-3.2-1B at 0.5-20%, Qwen2.5-1.5B at
+batch 2 (GPU-bound) and batch 1 (CPU-bound), Qwen2.5-3B, and 64x64 tiles. It stops at once if Triton
+is missing. By hand: `python run_sparse_opt.py --models meta-llama/Llama-3.2-1B --arms dx_only lora
+masked sparse_dw sparse_dw_fused`.
 
 ## 8. Measurement notes
 

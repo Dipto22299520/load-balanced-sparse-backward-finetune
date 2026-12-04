@@ -8,3 +8,5 @@ peft==0.22.0
 accelerate==1.16.0
 tqdm
 packaging
+# Optional, only for sparse_dw_fused (tile_kernels.py): Linux gets triton with torch.
+# Windows: pip install -U "triton-windows<3.7"   (the build that matches torch 2.10)
