@@ -9,6 +9,10 @@ Sub-commands:
            matmul / attention / optimizer / other kernels / idle gaps.
   wave   : time a weight-gradient-shaped matmul while growing the number of
            active 128x128 tiles, to show how throughput depends on tiles vs SMs.
+  tilebench : one backward's tile dW work at real tile counts, variant by variant.
+  launchcost : CPU time per call of the small operations a training step is made
+           of (kernel launches, the grouped W pass, the optimizer write-back), on
+           tiny tensors: how fast this host drives the GPU.
   report : read a results folder and print the Phase 0 go / no-go checks.
 
 To run the whole Phase 0 sweep in one go, use run_phase0.py.
@@ -40,7 +44,10 @@ Modes for `step`:
   sparse_dw_model
            the same with the whole W pass deferred to the end of backward: one
            launch for every tile of the model. Keeps every linear's X and dY alive
-           until then (Llama-3.2-1B at 2 x 1024 tokens: about 2 GB more).
+           until then. The recommended sparse dW mode.
+  The tile modes' optimizer (TileAdamW) writes the updated tiles back into the
+  weights with one Triton launch for all of them when Triton works (--writeback
+  auto, the default), else with one indexed copy per weight (--writeback loop).
   dense_linears
            dense FT of exactly the weights masked mode trains (every decoder
            nn.Linear weight; embeddings, LM head, norms and biases frozen).
@@ -53,6 +60,7 @@ Examples:
   python profile_step.py step --model meta-llama/Llama-3.2-1B --mode top_k --top-k 4
   python profile_step.py step --model meta-llama/Llama-3.2-1B --mode masked --density 0.05
   python profile_step.py wave --tokens 2048
+  python profile_step.py launchcost                   # host CPU speed, ~1 minute
   python profile_step.py step --tiny --mode masked     # smoke test, no download
   python profile_step.py env --model meta-llama/Llama-3.2-1B
   python profile_step.py report --dir results
@@ -62,6 +70,7 @@ Results go to ./results/*.json (and a Chrome trace with --trace).
 """
 
 import argparse
+import csv
 import functools
 import glob
 import json
@@ -477,15 +486,26 @@ class DeferredWPass:
     Anything still pending when backward ends (a weight whose output got no gradient) is flushed by an
     autograd final callback, with the per-weight kernel, and TileAdamW flushes before every step, so
     the optimizer always sees complete gradients.
+    CPU cost per backward is kept small (the CPU-bound runs pay for every microsecond): record() only
+    stores two tensors, a complete group runs TileGroup's check=False path (validated on the group's
+    first launch), and the tile gradients are views of that launch's output.
     Memory: a group's X and dY stay alive until its launch. For a layer that is one layer's worth; for
-    the whole model it is every linear's X and dY (Llama-3.2-1B at 2 x 1024 tokens: about 2 GB)."""
+    the whole model it is every linear's X and dY, but the peak comes earlier (when backward starts,
+    with every activation alive), so the measured peak equals sparse_dw_fused's."""
 
     def __init__(self, groups, B):
         import tile_kernels
         self.tk, self.B = tile_kernels, B
-        self.groups = [(mods, tile_kernels.TileGroup([(m.tile_rows, m.tile_cols, m.weight.shape[1] // B)
+        self.groups = [(mods, tile_kernels.TileGroup([(m.tile_rows, m.tile_cols, m.weight.shape[1], m.weight.shape[0])
                                                       for m in mods], B)) for mods in groups]
-        self.pending = [{} for _ in groups]
+        self.params = [[m.tile_params for m in mods] for mods in groups]
+        for ps_ in self.params:
+            if len({q.dtype for q in ps_}) != 1:
+                raise ValueError("DeferredWPass: the weights of a group need one dtype")
+        self.xs = [[None] * len(mods) for mods in groups]
+        self.gys = [[None] * len(mods) for mods in groups]
+        self.count = [0] * len(groups)         # weights recorded per group since its last flush
+        self.checked = [False] * len(groups)
         self.armed = False
         self.launches = self.backwards = 0
 
@@ -497,31 +517,49 @@ class DeferredWPass:
             torch.autograd.Variable._execution_engine.queue_callback(self.flush_all)
             self.armed = True
             self.backwards += 1
-        pend = self.pending[gi]
-        pend[slot] = (x2, gy2)
-        if len(pend) == len(self.groups[gi][0]):
+        xs, gys = self.xs[gi], self.gys[gi]
+        if xs[slot] is not None:              # the same weight twice in one backward (a shared module)
+            self._add(self.params[gi][slot], self.tk.tile_dw_fused(xs[slot], gys[slot], rows, cols, B))
+            self.launches += 1
+            self.count[gi] -= 1
+        xs[slot] = x2 if x2.is_contiguous() else x2.contiguous()
+        gys[slot] = gy2 if gy2.is_contiguous() else gy2.contiguous()
+        self.count[gi] += 1
+        if self.count[gi] == len(xs):
             self.flush(gi)
         return None                           # no tile gradient through autograd: flush() sets .grad
 
+    @staticmethod
+    def _add(p, g):
+        if g.dtype != p.dtype:
+            g = g.to(p.dtype)
+        if p.grad is None:
+            p.grad = g
+        else:
+            p.grad.add_(g)
+
     def flush(self, gi):
-        pend, self.pending[gi] = self.pending[gi], {}
-        if not pend:
+        if not self.count[gi]:
             return
         mods, grp = self.groups[gi]
-        if len(pend) == len(mods):
-            grads = list(enumerate(grp([pend[i][0] for i in range(len(mods))], [pend[i][1] for i in range(len(mods))])))
+        xs, gys, params = self.xs[gi], self.gys[gi], self.params[gi]
+        if self.count[gi] == len(mods):
+            out = grp(xs, gys, check=not self.checked[gi])
+            self.checked[gi] = True
             self.launches += 1
+            if out.dtype != params[0].dtype:
+                out = out.to(params[0].dtype)
+            for q, g in zip(params, grp.split(out)):
+                if q.grad is None:
+                    q.grad = g
+                else:
+                    q.grad.add_(g)
         else:                                 # part of a group: per-weight kernel for the ones that reported
-            grads = [(i, self.tk.tile_dw_fused(x, g, mods[i].tile_rows, mods[i].tile_cols, self.B))
-                     for i, (x, g) in sorted(pend.items())]
-            self.launches += len(grads)
-        for i, g in grads:
-            p = mods[i].tile_params
-            g = g.to(p.dtype)
-            if p.grad is None:
-                p.grad = g
-            else:
-                p.grad.add_(g)
+            for i, (x, g) in enumerate(zip(xs, gys)):
+                if x is not None:
+                    self._add(params[i], self.tk.tile_dw_fused(x, g, mods[i].tile_rows, mods[i].tile_cols, self.B))
+                    self.launches += 1
+        self.xs[gi], self.gys[gi], self.count[gi] = [None] * len(mods), [None] * len(mods), 0
 
     def flush_all(self):
         self.armed = False
@@ -578,14 +616,18 @@ class TileAdamW:
     an ordinary torch.optim.AdamW (fused on CUDA, the same settings as the dense optimizer), so every
     active element gets exactly the update masked mode gives it, and inactive elements never move
     (as in masked mode, where their gradient, moments and weight decay are all zero).
-    step(): gather the gradient tiles, run AdamW on the shadows, scatter the shadows into the weights.
+    step(): gather the gradient tiles, run AdamW on the shadows, write the shadows into the weights.
     Optimizer state is k*B*B per weight instead of out*in.
+    writeback: loop (one indexed copy per weight: ~110 launches and ~0.6 ms of CPU per step on
+    Llama-3.2-1B) or grouped (tile_kernels.TileGroup.scatter: every weight in one Triton launch).
+    Both copy the same values.
     sparse_opt: autograd still computes the dense dW, and step() gathers its active tiles.
     sparse_dw: `shadows` are the compact tile parameters, whose gradients autograd fills directly
     (TileGradLinear), so there is no dense dW to gather."""
 
-    def __init__(self, tiles, shadows=None, before_step=None, **kw):
+    def __init__(self, tiles, shadows=None, before_step=None, writeback="loop", **kw):
         self.tiles, made, self.before_step = [], [], before_step
+        self.gather = shadows is None         # sparse_opt: gradients come from the dense dW
         with torch.no_grad():
             for i, (W, rows, cols, B) in enumerate(tiles):
                 to, ti = W.shape[0] // B, W.shape[1] // B
@@ -594,24 +636,57 @@ class TileAdamW:
                 self.tiles.append((W, rows, cols, to, ti, B, s))
         self.opt = torch.optim.AdamW(made, **kw)
         self.defaults, self.param_groups, self.state = self.opt.defaults, self.opt.param_groups, self.opt.state
+        self.writeback, self._scatter = writeback, None
+        if writeback == "grouped":
+            import tile_kernels
+            self._scatter = tile_kernels.TileGroup([(rows, cols, W.shape[1], W.shape[0]) for W, rows, cols, *_ in self.tiles],
+                                                   self.tiles[0][5], weights=[t[0] for t in self.tiles], sources=made)
+        elif writeback != "loop":
+            raise ValueError(f"TileAdamW writeback={writeback!r}: loop or grouped")
 
     @torch.no_grad()
     def step(self):
         if self.before_step is not None:      # sparse_dw_layer / _model: tiles still pending (normally none)
             self.before_step()
-        for W, rows, cols, to, ti, B, s in self.tiles:
-            if W.grad is not None:            # sparse_opt: gather the tiles from the dense dW
-                s.grad = W.grad.reshape(to, B, ti, B)[rows, :, cols, :]
-                W.grad = None                 # the dense dW is not needed any more
+        if self.gather:
+            for W, rows, cols, to, ti, B, s in self.tiles:
+                if W.grad is not None:        # sparse_opt: gather the tiles from the dense dW
+                    s.grad = W.grad.reshape(to, B, ti, B)[rows, :, cols, :]
+                    W.grad = None             # the dense dW is not needed any more
         self.opt.step()
-        for W, rows, cols, to, ti, B, s in self.tiles:
-            W.view(to, B, ti, B)[rows, :, cols, :] = s
-            s.grad = None
+        if self._scatter is not None:
+            self._scatter.scatter()
+            for *_, s in self.tiles:
+                s.grad = None
+        else:
+            for W, rows, cols, to, ti, B, s in self.tiles:
+                W.view(to, B, ti, B)[rows, :, cols, :] = s
+                s.grad = None
 
     def zero_grad(self, set_to_none=True):
         for W, *_, s in self.tiles:
             W.grad = None
             s.grad = None
+
+
+def writeback_mode(args, device):
+    """TileAdamW's write-back for --writeback: auto = grouped (one Triton launch) when the Triton kernels
+    work on this GPU, else loop."""
+    want = getattr(args, "writeback", "auto")
+    if want == "loop" or (want == "auto" and device.type != "cuda"):
+        return "loop"
+    try:
+        import tile_kernels
+        ok, why = tile_kernels.available(group=True)
+        ok = ok and (device.type == "cuda" or tile_kernels.INTERPRET)
+    except Exception as ex:                                     # noqa: BLE001  (broken Triton install)
+        ok, why = False, f"{type(ex).__name__}: {ex}"
+    if ok:
+        return "grouped"
+    if want == "grouped":
+        print(f"--writeback grouped: {why or 'needs a CUDA GPU or TRITON_INTERPRET=1'}", file=sys.stderr)
+        sys.exit(EXIT_ENV_PROBLEM)
+    return "loop"
 
 
 def make_optimizer(model, args, device):
@@ -624,11 +699,12 @@ def make_optimizer(model, args, device):
     if device.type == "cuda":
         kw["fused"] = True
     if args.mode == "sparse_opt":
-        return TileAdamW(model._block_tiles, **kw)
+        return TileAdamW(model._block_tiles, writeback=writeback_mode(args, device), **kw)
     if args.mode in SPARSE_DW_MODES:
         wp = getattr(model, "_wpass", None)
         return TileAdamW(model._block_tiles, shadows=model._tile_params,
-                         before_step=wp.flush_all if wp is not None else None, **kw)
+                         before_step=wp.flush_all if wp is not None else None,
+                         writeback=writeback_mode(args, device), **kw)
     return torch.optim.AdamW(params, **kw)
 
 
@@ -839,6 +915,8 @@ def cmd_step(args):
         result["tile_kernel"] = tile_kernels.tuned_summary()
     if getattr(model, "_wpass", None) is not None:
         result["wpass"] = model._wpass.summary()
+    if isinstance(opt, TileAdamW):
+        result["writeback"] = opt.writeback
 
     print("\n" + "=" * 72)
     print(f"mode={tag}  model={result['model']}  device={info_gpu['name']} ({sms} SMs)")
@@ -1100,16 +1178,18 @@ def cmd_tilebench(args):
             nw = len(shapes)
             if group_ok:
                 # the deferred W pass: one launch per layer, or one for the whole model
-                spec = [(a[2], a[3], shapes[t[1]][2] // B) for a, t in zip(fargs, tiles)]
+                spec = [(a[2], a[3], shapes[t[1]][2], shapes[t[1]][1]) for a, t in zip(fargs, tiles)]
                 lgroups = [tile_kernels.TileGroup(spec[l * nw:(l + 1) * nw], B) for l in range(L)]
                 agroup = tile_kernels.TileGroup(spec, B)
                 lx = [[a[0] for a in fargs[l * nw:(l + 1) * nw]] for l in range(L)]
                 lg = [[a[1] for a in fargs[l * nw:(l + 1) * nw]] for l in range(L)]
                 ax, ag = [a[0] for a in fargs], [a[1] for a in fargs]
                 for split in (1, "auto"):
-                    for got, ref in zip(lgroups[0](lx[0], lg[0], split=split), refs):
+                    for got, ref in zip(lgroups[0].split(lgroups[0](lx[0], lg[0], split=split)), refs):
                         worst = max(worst, rel_err(got, ref))
-                    for got, ref in zip(agroup(ax, ag, split=split)[:nw], refs):
+                    for got, ref in zip(agroup.split(agroup(ax, ag, split=split))[:nw], refs):
+                        worst = max(worst, rel_err(got, ref))
+                    for got, ref in zip(agroup.split(agroup(ax, ag, split=split, check=False))[:nw], refs):
                         worst = max(worst, rel_err(got, ref))
             if worst >= 1e-2:
                 raise SystemExit(f"tilebench: a Triton kernel differs from the dense dW by {worst:.2e} "
@@ -1123,13 +1203,13 @@ def cmd_tilebench(args):
             row.update({"fused_ms": bench(fused(1)), "fused_split_ms": bench(fused("auto")),
                         "fused_max_rel_err": float(f"{worst:.2e}")})
             if group_ok:
-                def grouped(per_layer, split):
+                def grouped(per_layer, split):              # as the training path calls them
                     def run():
                         if per_layer:
                             for l in range(L):
-                                lgroups[l](lx[l], lg[l], split=split)
+                                lgroups[l](lx[l], lg[l], split=split, check=False)
                         else:
-                            agroup(ax, ag, split=split)
+                            agroup(ax, ag, split=split, check=False)
                     return run
                 row.update({"layer_ms": bench(grouped(True, 1)), "layer_split_ms": bench(grouped(True, "auto")),
                             "all_ms": bench(grouped(False, 1)), "all_split_ms": bench(grouped(False, "auto"))})
@@ -1182,6 +1262,190 @@ def cmd_tilebench(args):
                    "fused": {"available": fused_ok, "why_not": None if fused_ok else fused_why,
                              "group_available": group_ok, "group_why_not": None if group_ok else group_why,
                              "configs": tile_kernels.tuned_summary() if fused_ok else []}}, f, indent=2)
+    print(f"\nsaved {path}")
+
+
+WIN_CPU_COUNTERS = [r"\Processor(_Total)\% Processor Time",
+                    r"\Processor Information(_Total)\% Processor Performance",
+                    r"\Processor Information(_Total)\Processor Frequency"]
+WIN_CPU_KEYS = ["load_pct", "performance_pct", "base_mhz"]
+
+
+def win_cpu_sample(samples=3):
+    """Windows' CPU counters over a few seconds (typeperf), averaged: load %, performance % (the actual
+    clock over the base clock: well below 100 means power settings or heat hold the CPU back), base
+    MHz. {} when typeperf is missing or the counter names differ (non-English Windows)."""
+    if platform.system() != "Windows":
+        return {}
+    try:
+        out = subprocess.run(["typeperf", *WIN_CPU_COUNTERS, "-sc", str(samples), "-si", "1"],
+                             capture_output=True, text=True, timeout=30 + 2 * samples).stdout
+        rows = list(csv.reader([x for x in out.splitlines() if x.startswith('"')]))[1:]
+        cols = list(zip(*[[float(v) for v in r[1:]] for r in rows if len(r) == 4 and all(v.strip() for v in r[1:])]))
+        return {k: round(sum(c) / len(c), 1) for k, c in zip(WIN_CPU_KEYS, cols)}
+    except Exception:                                           # noqa: BLE001
+        return {}
+
+
+def cpu_info():
+    """The host CPU: name, cores, Python's view of the clock, the Windows power plan and counters."""
+    info = {"name": platform.processor() or platform.machine(), "logical_cores": os.cpu_count(),
+            "torch_threads": torch.get_num_threads()}
+    try:
+        if platform.system() == "Windows":
+            import winreg
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+            info["name"] = winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
+        elif os.path.exists("/proc/cpuinfo"):
+            with open("/proc/cpuinfo") as f:
+                txt = f.read()
+            m = re.search(r"model name\s*:\s*(.+)", txt)
+            if m:
+                info["name"] = m.group(1).strip()
+            mhz = [float(x) for x in re.findall(r"cpu MHz\s*:\s*([\d.]+)", txt)]
+            if mhz:
+                info["mhz_mean_now"] = round(sum(mhz) / len(mhz))
+    except Exception:                                           # noqa: BLE001
+        pass
+    try:
+        import psutil
+        info["load_pct"] = psutil.cpu_percent(interval=0.5)
+    except Exception:                                           # noqa: BLE001
+        pass
+    if platform.system() == "Windows":
+        try:
+            out = subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, text=True, timeout=10).stdout
+            m = re.search(r"\(([^)]+)\)\s*$", out.strip())
+            info["power_plan"] = m.group(1) if m else out.strip()
+        except Exception:                                       # noqa: BLE001
+            pass
+        info.update(win_cpu_sample())
+    return info
+
+
+def cmd_launchcost(args):
+    """CPU time per call of the small operations a training step is made of, on tiny tensors so the GPU
+    never holds the CPU up: what this host spends to drive the GPU. Steps that are bound by this
+    (Qwen-1.5B at batch 1 in the night runs) slow down when the host does, while the GPU's own speed
+    does not change, so compare these numbers between runs and machines to tell a slow host from a
+    slow GPU. Each item: a few calls back to back (at most ~400 kernel launches, so the launch queue
+    never fills), timed with perf_counter, then a synchronize; median over the rounds, in microseconds.
+    The 112-weight items match Llama-3.2-1B (16 layers x 7 linears)."""
+    device = get_device()
+    cuda = device.type == "cuda"
+    dt = torch.bfloat16 if cuda else torch.float32
+    calls = args.calls if cuda else min(args.calls, 4)
+    rounds = args.rounds if cuda else 1
+    gname = torch.cuda.get_device_name(device) if cuda else "cpu"
+    before = cpu_info()
+    print(f"host: {before.get('name')} | {before.get('logical_cores')} logical cores | "
+          + " | ".join(f"{k} {before[k]}" for k in ("power_plan", "load_pct", "performance_pct", "base_mhz")
+                       if k in before) + f" | GPU {gname}")
+    items = []
+
+    def timeit(name, fn, what, ops=1, launches=1):
+        n = max(1, min(calls, 400 // max(1, launches)))       # calls per round
+        r = max(rounds, min(200, calls // n))                  # rounds: about `calls` calls in all
+        fn()
+        if cuda:
+            torch.cuda.synchronize()
+        per = []
+        for _ in range(r):
+            t0 = time.perf_counter()
+            for _ in range(n):
+                fn()
+            per.append((time.perf_counter() - t0) / n * 1e6)
+            if cuda:
+                torch.cuda.synchronize()
+        x = {"name": name, "us": round(statistics.median(per), 2), "min_us": round(min(per), 2), "ops": ops,
+             "us_per_op": round(statistics.median(per) / ops, 3), "calls": n * r, "what": what}
+        items.append(x)
+        print(f"{name:>20} {x['us']:>9.1f} us/call {x['us_per_op']:>8.2f} us/op   {what}")
+
+    print(f"{'item':>20} {'median':>9} {'':>7} {'':>8}")
+    timeit("python", lambda: sum(range(1000)), "pure Python, sum(range(1000)): the host's single-thread speed",
+           launches=0)
+    a = torch.zeros(16)
+    timeit("torch_cpu_op", lambda: a.add_(1), "one PyTorch op on a CPU tensor (dispatcher, no CUDA)", launches=0)
+    if cuda:
+        g = torch.zeros(16, device=device)
+        timeit("cuda_op", lambda: g.add_(1), "one tiny CUDA kernel launched by PyTorch")
+        src = torch.randn(64, 64, device=device, dtype=dt)
+        idx = torch.arange(8, device=device)
+        timeit("index_select", lambda: torch.index_select(src, 0, idx), "one index_select (a sparse_dw gather)")
+        a3 = torch.randn(4, 32, 32, device=device, dtype=dt)
+        timeit("bmm", lambda: torch.bmm(a3, a3), "one small cuBLAS bmm (a sparse_dw tile matmul)")
+        timeit("sync", torch.cuda.synchronize, "torch.cuda.synchronize() with nothing queued (round trip)",
+               launches=0)
+
+    B, T = 64, 64
+    tk = None
+    try:
+        import tile_kernels
+        if tile_kernels.available(group=True)[0] and (cuda or tile_kernels.INTERPRET):
+            tk = tile_kernels
+    except Exception:                                           # noqa: BLE001
+        pass
+
+    def weights(nw):
+        """nw weights of 128 x 128 with one active 64 x 64 tile each, and their X, dY, tile tensors."""
+        r = torch.tensor([0], device=device, dtype=torch.int32)
+        c = torch.tensor([1], device=device, dtype=torch.int32)
+        return ([(r, c, 128, 128) for _ in range(nw)],
+                [torch.randn(T, 128, device=device, dtype=dt) for _ in range(nw)],
+                [torch.randn(T, 128, device=device, dtype=dt) for _ in range(nw)],
+                [torch.zeros(128, 128, device=device, dtype=dt) for _ in range(nw)],
+                [torch.randn(1, B, B, device=device, dtype=dt) for _ in range(nw)])
+
+    if tk is not None:
+        spec, xs, gys, Ws, srcs = weights(1)
+        order = tk.row_major_order(spec[0][0], spec[0][1], 2)
+        timeit("fused_1w", lambda: tk.tile_dw_fused(xs[0], gys[0], spec[0][0], spec[0][1], B, order=order, split=1),
+               "tile_dw_fused, one weight (one sparse_dw_fused launch; ~112 per backward)")
+        for nw, mode in ((7, "sparse_dw_layer"), (112, "sparse_dw_model")):
+            spec, xs, gys, Ws, srcs = weights(nw)
+            grp = tk.TileGroup(spec, B, weights=Ws, sources=srcs)
+            timeit(f"group_{nw}", functools.partial(grp, xs, gys, split=1, check=False),
+                   f"TileGroup over {nw} weights, check=False (one {mode} launch)", ops=nw, launches=2)
+            timeit(f"group_{nw}_checked", functools.partial(grp, xs, gys, split=1),
+                   "the same with check=True (inputs validated)", ops=nw, launches=2)
+        out = grp(xs, gys, split=1, check=False)
+        params = [nn.Parameter(torch.zeros(1, B, B, device=device, dtype=dt)) for _ in range(112)]
+
+        def set_grads():
+            for q, g_ in zip(params, grp.split(out)):
+                q.grad = g_
+        timeit("set_grad_112", set_grads, "split a launch's output and set 112 .grad (DeferredWPass.flush)",
+               ops=112, launches=0)
+        timeit("scatter_112", grp.scatter, "TileGroup.scatter: the write-back of 112 weights in one launch "
+               "(--writeback grouped)", ops=112)
+    r64, c64 = torch.tensor([0], device=device), torch.tensor([1], device=device)
+    Wl = [torch.zeros(128, 128, device=device, dtype=dt) for _ in range(112)]
+    sl = [torch.randn(1, B, B, device=device, dtype=dt) for _ in range(112)]
+
+    def writeback_loop():
+        for W, s_ in zip(Wl, sl):
+            W.view(2, B, 2, B)[r64, :, c64, :] = s_
+    timeit("writeback_loop_112", writeback_loop, "the write-back as one indexed copy per weight, 112 weights "
+           "(--writeback loop)", ops=112, launches=224)
+    if cuda:
+        ps112 = [nn.Parameter(torch.zeros(1, B, B, device=device, dtype=dt)) for _ in range(112)]
+        for q in ps112:
+            q.grad = torch.randn_like(q)
+        opt112 = torch.optim.AdamW(ps112, lr=1e-5, weight_decay=0.0, fused=True)
+        timeit("adamw_112", opt112.step, "fused AdamW step over 112 tile tensors (TileAdamW's step)", ops=112,
+               launches=8)
+        flat = nn.Parameter(torch.zeros(112, B, B, device=device, dtype=dt))
+        flat.grad = torch.randn_like(flat)
+        opt1 = torch.optim.AdamW([flat], lr=1e-5, weight_decay=0.0, fused=True)
+        timeit("adamw_1", opt1.step, "fused AdamW step over the same tiles as one tensor", launches=8)
+    after = cpu_info()
+    os.makedirs(args.out, exist_ok=True)
+    path = os.path.join(args.out, f"launchcost{'_' + args.tag if args.tag else ''}.json")
+    with open(path, "w") as f:
+        json.dump({"gpu": gname, "cpu_before": before, "cpu_after": after, "items": items,
+                   "triton": tk is not None, "versions": versions(),
+                   "timestamp": datetime.now().isoformat(timespec="seconds")}, f, indent=2)
     print(f"\nsaved {path}")
 
 
@@ -1773,6 +2037,9 @@ def main():
     s.add_argument("--top-k", type=int, default=4)
     s.add_argument("--density", type=float, default=0.05)
     s.add_argument("--block", type=int, default=128)
+    s.add_argument("--writeback", default="auto", choices=["auto", "grouped", "loop"],
+                   help="tile modes' optimizer write-back: grouped = one Triton launch for every weight, loop = "
+                        "one indexed copy per weight; auto = grouped when Triton works")
     s.add_argument("--warmup", type=int, default=3)
     s.add_argument("--steps", type=int, default=10)
     s.add_argument("--prof-steps", type=int, default=3)
@@ -1808,6 +2075,14 @@ def main():
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--out", default="results")
     t.set_defaults(func=cmd_tilebench)
+
+    c = sub.add_parser("launchcost", help="CPU time per call of a step's small operations (how fast this host "
+                                          "drives the GPU)")
+    c.add_argument("--calls", type=int, default=2000, help="calls per item (in rounds of at most ~400 launches)")
+    c.add_argument("--rounds", type=int, default=5, help="at least this many rounds per item")
+    c.add_argument("--tag", default="", help="appended to the file name: launchcost_<tag>.json")
+    c.add_argument("--out", default="results")
+    c.set_defaults(func=cmd_launchcost)
 
     e = sub.add_parser("env", help="check the GPU, software versions and model access")
     e.add_argument("--model", default="meta-llama/Llama-3.2-1B")

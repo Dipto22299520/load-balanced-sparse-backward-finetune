@@ -19,7 +19,14 @@ Two entry points:
                   density this is launch-bound: ~112 launches per backward on Llama-3.2-1B.
   TileGroup       many weights per launch (sparse_dw_layer: one decoder layer; sparse_dw_model: the
                   whole backward). The kernel reads each weight's X / dY address and row stride from
-                  a small table, so the weights' tensors stay where they are.
+                  a small table, so the weights' tensors stay where they are. The result is one flat
+                  (tiles, B, B) tensor. TileGroup.scatter does the optimizer's write-back (each
+                  weight's updated tiles into the weight) for every weight in one launch.
+
+The grouped call is built to cost little CPU time: with check=False (the training path) it skips
+the input checks, the row strides are fixed at construction, and the address table goes through a
+ring of pinned buffers (one numpy fill and one non-blocking copy: no allocation, no synchronisation
+in steady state).
 
 Load balancing (split-K): when there are too few tiles to fill the GPU (k_proj at 5% has 3 tiles of
 128 x 128 on 80 SMs), the token dimension is split into S chunks, each its own program, and the S
@@ -105,7 +112,13 @@ def _probe(kind):
         if kind == "weight":
             got = _launch(x, gy, rows, cols, torch.arange(2, device="cuda", dtype=torch.int32), 64, (64, 32, 4, 2), 1)
         else:
-            got = TileGroup([(rows, cols, 2), (rows[:1], cols[:1], 2)], 64)._run([x, x], [gy, gy], (64, 32, 4, 2), 1)[:2]
+            grp = TileGroup([(rows, cols, 128, 128), (rows[:1], cols[:1], 128, 128)], 64)
+            got = grp._run(x, 64, x.dtype, (64, 32, 4, 2), 1, grp._meta([x, x], [gy, gy], True))[:2]
+            W = torch.zeros(128, 128, device="cuda", dtype=torch.bfloat16)     # and the write-back kernel
+            src = torch.randn(2, 64, 64, device="cuda", dtype=torch.bfloat16, generator=g)
+            TileGroup([(rows, cols, 128, 128)], 64, weights=[W], sources=[src]).scatter()
+            if not torch.equal(W.view(2, 64, 2, 64)[rows.long(), :, cols.long(), :], src):
+                return False, "the write-back (scatter) test kernel gave wrong results"
         err = ((got.float() - ref).abs().max() / ref.abs().max()).item()
         if err < 1e-2:
             return True, f"Triton {triton.__version__}"
@@ -207,6 +220,30 @@ if triton is not None:
         k_hi = tl.minimum(k_lo + t_chunk, T)
         acc = _tile_acc(x_ptr, gy_ptr, ld_x, ld_gy, r, c, sub, k_lo, k_hi, B, BM, BK, EVEN_K, FP32)
         _tile_store(out_ptr, acc, s, n_tiles, tile, sub, B, BM, PARTIAL)
+
+    @triton.jit
+    def _tile_scatter_kernel(ref_ptr, wmeta_ptr, n_w, wid_ptr, local_ptr, rows_ptr, cols_ptr,
+                             B: tl.constexpr, BM: tl.constexpr):
+        """weight_w[r B:(r+1) B, c B:(c+1) B] = source_w[j] for every tile (w, j, r, c). wmeta (int64,
+        3 x n_w): the weights' addresses, their row strides, the sources' addresses (each source a
+        contiguous (k_w, B, B) tensor). ref_ptr (any weight) only gives the element type.
+        grid = (tiles x (B / BM)^2,)."""
+        SUB: tl.constexpr = B // BM
+        pid = tl.program_id(0)
+        tile = pid // (SUB * SUB)
+        sub = pid % (SUB * SUB)
+        w = tl.load(wid_ptr + tile).to(tl.int64)
+        j = tl.load(local_ptr + tile).to(tl.int64)
+        r = tl.load(rows_ptr + tile).to(tl.int64)
+        c = tl.load(cols_ptr + tile).to(tl.int64)
+        ty = tl.pointer_type(ref_ptr.dtype.element_ty)
+        w_ptr = tl.load(wmeta_ptr + w).to(ty)
+        ld = tl.load(wmeta_ptr + n_w + w)
+        s_ptr = tl.load(wmeta_ptr + 2 * n_w + w).to(ty)
+        om = (sub // SUB) * BM + tl.arange(0, BM)
+        on = (sub % SUB) * BM + tl.arange(0, BM)
+        v = tl.load(s_ptr + j * (B * B) + om[:, None] * B + on[None, :])
+        tl.store(w_ptr + (r * B + om)[:, None] * ld + (c * B + on)[None, :], v)
 
 
 # (BM, BK, num_warps, num_stages). BM x BM is one program's output block; B must be a multiple of BM.
@@ -434,46 +471,94 @@ def tile_dw_fused(x2, gy2, rows, cols, B, order=None, split="auto"):
 class TileGroup:
     """The active tiles of several weights, computed in one kernel launch (the deferred W pass).
 
-        grp = TileGroup([(rows_0, cols_0, n_col_blocks_0), (rows_1, cols_1, n_col_blocks_1), ...], B)
-        grads = grp([x2_0, x2_1, ...], [gy2_0, gy2_1, ...])     # [(k_0, B, B), (k_1, B, B), ...]
+        grp = TileGroup([(rows_0, cols_0, in_0, out_0), (rows_1, cols_1, in_1, out_1), ...], B)
+        flat = grp([x2_0, x2_1, ...], [gy2_0, gy2_1, ...])   # (k_0 + k_1 + ..., B, B), weight by weight
+        per_weight = grp.split(flat)                          # views: (k_0, B, B), (k_1, B, B), ...
 
-    The tile lists are fixed, so the per-tile tables (weight, row, column, visiting order) are built
-    once here. Each call passes the weights' current X / dY addresses and row strides in a small
-    int64 table (one pinned, non-blocking copy). The returned tensors are views of one buffer."""
+    x2_i: (tokens, in_i), gy2_i: (tokens, out_i). The tile lists are fixed, so the per-tile tables
+    (weight, row, column, visiting order) are built once here. Each call passes the weights' current
+    X / dY addresses in a small int64 table. check=True (default) validates the inputs and reads the
+    row strides from them, so column slices of wider tensors work. check=False is the training path:
+    no validation; the inputs must be contiguous (row strides in_i / out_i), share one dtype, token
+    count and device, and the calls must stay on one CUDA stream. A call then costs one numpy fill,
+    one non-blocking copy from a ring of pinned buffers and one launch.
 
-    def __init__(self, tiles, B):
+    The write-back: TileGroup(tiles, B, weights=[W_0, ...], sources=[s_0, ...]); grp.scatter() then
+    copies s_i[j] (s_i: contiguous (k_i, B, B), e.g. the optimizer's tile parameters) into tile
+    (rows_i[j], cols_i[j]) of W_i, for every weight in one launch. The addresses are read once
+    here, so the tensors must stay where they are (in-place updates only)."""
+
+    RING = 8                                  # host buffers per group (one call per backward reuses a slot every 8)
+
+    def __init__(self, tiles, B, weights=None, sources=None):
         i32 = torch.int32
         dev = tiles[0][0].device
         self.B, self.device = B, dev
-        self.ks = [int(r.numel()) for r, _, _ in tiles]
+        self.ks = [int(r.numel()) for r, _, _, _ in tiles]
         self.n, self.nw = sum(self.ks), len(tiles)
         self.offsets = [0]
         for k in self.ks:
             self.offsets.append(self.offsets[-1] + k)
         self.wid = torch.cat([torch.full((k,), i, dtype=i32, device=dev) for i, k in enumerate(self.ks)])
-        self.rows = torch.cat([r.to(i32) for r, _, _ in tiles])
-        self.cols = torch.cat([c.to(i32) for _, c, _ in tiles])
-        self.order = torch.cat([row_major_order(r.to(i32), c.to(i32), ti) + o
-                                for (r, c, ti), o in zip(tiles, self.offsets)])
+        self.rows = torch.cat([r.to(i32) for r, _, _, _ in tiles])
+        self.cols = torch.cat([c.to(i32) for _, c, _, _ in tiles])
+        self.order = torch.cat([row_major_order(r.to(i32), c.to(i32), n_in // B) + o
+                                for (r, c, n_in, _), o in zip(tiles, self.offsets)])
+        self.lds = [int(n_in) for _, _, n_in, _ in tiles] + [int(n_out) for _, _, _, n_out in tiles]
+        self.lds_aligned = all(v % 16 == 0 for v in self.lds)
+        self._slot = 0
+        if dev.type == "cuda":
+            import numpy as np
+            self._lds_np = np.asarray(self.lds, dtype=np.int64)
+            self._host = [torch.empty(4 * self.nw, dtype=torch.int64, pin_memory=True) for _ in range(self.RING)]
+            self._np = [h.numpy() for h in self._host]
+            self._dev = [torch.empty(4 * self.nw, dtype=torch.int64, device=dev) for _ in range(self.RING)]
+            self._ev = [torch.cuda.Event() for _ in range(self.RING)]
+        self.weights = None
+        if weights is not None or sources is not None:
+            if weights is None or sources is None or len(weights) != self.nw or len(sources) != self.nw:
+                raise ValueError(f"TileGroup of {self.nw} weights: scatter needs {self.nw} weights and {self.nw} sources")
+            for (_, _, n_in, n_out), k, W, src in zip(tiles, self.ks, weights, sources):
+                if tuple(W.shape) != (n_out, n_in) or W.stride(1) != 1:
+                    raise ValueError(f"weight of shape {tuple(W.shape)} does not match its tiles ({n_out}, {n_in})")
+                if (tuple(src.shape) != (k, B, B) or not src.is_contiguous() or src.dtype != W.dtype
+                        or src.device != W.device):
+                    raise ValueError(f"scatter source {tuple(src.shape)} {src.dtype}: needs a contiguous ({k}, {B}, "
+                                     f"{B}) {W.dtype} tensor on {W.device}")
+            self.weights, self.sources = list(weights), list(sources)
+            self.local = torch.cat([torch.arange(k, dtype=i32, device=dev) for k in self.ks])
+            self._wmeta = torch.tensor([W.data_ptr() for W in weights] + [W.stride(0) for W in weights]
+                                       + [src.data_ptr() for src in sources], dtype=torch.int64).to(dev)
 
-    def _meta(self, xs, gys):
-        vals = ([x.data_ptr() for x in xs] + [g.data_ptr() for g in gys] +
-                [x.stride(0) for x in xs] + [g.stride(0) for g in gys])
-        aligned = all(v % 16 == 0 for v in vals)              # addresses: bytes; strides: elements
-        meta = torch.tensor(vals, dtype=torch.int64)
-        if self.device.type == "cuda":
-            meta = meta.pin_memory().to(self.device, non_blocking=True)
-        return meta, aligned
+    def _meta(self, xs, gys, check):
+        """(int64 table on the device: X addresses | dY addresses | X row strides | dY row strides, aligned)."""
+        n = self.nw
+        ptrs = [x.data_ptr() for x in xs] + [g.data_ptr() for g in gys]
+        if check:
+            lds = [x.stride(0) for x in xs] + [g.stride(0) for g in gys]
+            lds_aligned = all(v % 16 == 0 for v in lds)
+        else:
+            lds, lds_aligned = self.lds, self.lds_aligned
+        if self.device.type != "cuda":
+            return torch.tensor(ptrs + lds, dtype=torch.int64), lds_aligned and all(v % 16 == 0 for v in ptrs)
+        i = self._slot
+        self._slot = (i + 1) % self.RING
+        self._ev[i].synchronize()             # the copy that last read this host buffer has run (normally long ago)
+        a = self._np[i]
+        a[:2 * n] = ptrs
+        a[2 * n:] = lds if check else self._lds_np
+        aligned = lds_aligned and not (a[:2 * n] & 15).any()
+        self._dev[i].copy_(self._host[i], non_blocking=True)
+        self._ev[i].record()
+        return self._dev[i], aligned
 
-    def _run(self, xs, gys, cfg, S, meta=None):
+    def _run(self, ref, T, dtype, cfg, S, meta):
         BM, BK, warps, stages = cfg
-        if meta is None:
-            meta = self._meta(xs, gys)
-        T, dtype, B = xs[0].shape[0], xs[0].dtype, self.B
+        B = self.B
         t_chunk, S = _chunks(T, BK, S)
         out = _out(self.n, B, S, self.device, dtype)
         grid = (self.n * (B // BM) ** 2, S)
-        _tile_dw_grouped_kernel[grid](xs[0], meta[0], self.nw, self.wid, self.rows, self.cols, self.order, out,
+        _tile_dw_grouped_kernel[grid](ref, meta[0], self.nw, self.wid, self.rows, self.cols, self.order, out,
                                       T, t_chunk, self.n, B=B, BM=BM, BK=BK, EVEN_K=T % BK == 0, PARTIAL=S > 1,
                                       FP32=dtype == torch.float32, ALIGNED=meta[1],
                                       num_warps=warps, num_stages=stages)
@@ -481,21 +566,36 @@ class TileGroup:
             out = out.sum(0).to(dtype)
         return out
 
-    def __call__(self, xs, gys, split="auto"):
-        if len(xs) != self.nw or len(gys) != self.nw:
-            raise ValueError(f"TileGroup of {self.nw} weights got {len(xs)} X and {len(gys)} dY")
-        xs = [x if x.stride(-1) == 1 else x.contiguous() for x in xs]
-        gys = [g if g.stride(-1) == 1 else g.contiguous() for g in gys]
-        T, dtype = xs[0].shape[0], xs[0].dtype
-        if any(t.shape[0] != T or t.dtype != dtype or t.device != self.device for t in xs + gys):
-            raise ValueError("TileGroup: every X and dY needs the same token count, dtype and device")
-        meta = self._meta(xs, gys)
+    def __call__(self, xs, gys, split="auto", check=True):
+        if check:
+            if len(xs) != self.nw or len(gys) != self.nw:
+                raise ValueError(f"TileGroup of {self.nw} weights got {len(xs)} X and {len(gys)} dY")
+            xs = [x if x.stride(-1) == 1 else x.contiguous() for x in xs]
+            gys = [g if g.stride(-1) == 1 else g.contiguous() for g in gys]
+            T, dtype = xs[0].shape[0], xs[0].dtype
+            if any(t.shape[0] != T or t.dtype != dtype or t.device != self.device for t in xs + gys):
+                raise ValueError("TileGroup: every X and dY needs the same token count, dtype and device")
+        ref = xs[0]
+        T, dtype = ref.shape[0], ref.dtype
+        meta = self._meta(xs, gys, check)
         key = ("group", self.device, dtype, self.B, T, self.n, self.nw, split)
-        t = _TUNED.get(key) or _tune(key, lambda cfg, S: self._run(xs, gys, cfg, S, meta),
+        t = _TUNED.get(key) or _tune(key, lambda cfg, S: self._run(ref, T, dtype, cfg, S, meta),
                                      _candidates(self.B, T, self.n, _sms(self.device), split),
                                      self.device.type == "cuda")
-        out = self._run(xs, gys, t["cfg"], t["split"], meta)
-        return [out[a:b] for a, b in zip(self.offsets, self.offsets[1:])]
+        return self._run(ref, T, dtype, t["cfg"], t["split"], meta)
+
+    def split(self, flat):
+        """Per-weight views (k_i, B, B) of a flat (tiles, B, B) tensor."""
+        return flat.split(self.ks)
+
+    def scatter(self):
+        """weights[i][tile j] = sources[i][j] for every weight, in place, in one launch."""
+        if self.weights is None:
+            raise ValueError("TileGroup.scatter needs weights=... and sources=...")
+        B = self.B
+        BM = min(B, 64)
+        _tile_scatter_kernel[(self.n * (B // BM) ** 2,)](self.weights[0], self._wmeta, self.nw, self.wid, self.local,
+                                                         self.rows, self.cols, B=B, BM=BM)
 
 
 def reference(x2, gy2, rows, cols, B):
@@ -511,7 +611,9 @@ def self_check(device="cuda", dtypes=(torch.bfloat16,)):
     token counts that are not a multiple of the K step (masked loads), split-K (partial sums), tile
     sizes 32-256 (one or several programs per tile), a shuffled visiting order, and for TileGroup
     weights of different shapes, an X that is a column slice of a wider tensor (row stride > width)
-    and a dY at an address that is not 16-byte aligned. Raises AssertionError."""
+    and a dY at an address that is not 16-byte aligned; then TileGroup's training path (check=False,
+    called more often than its ring has buffers while the GPU lags behind) and its write-back
+    (scatter). Raises AssertionError."""
     big = device != "cpu"
     cases = [  # tokens, in, out, B, active tiles, splits to try
         (2048 if big else 256, 2048 if big else 256, 512 if big else 256, 128, 3, (1, "auto", 4)),
@@ -560,19 +662,56 @@ def self_check(device="cuda", dtypes=(torch.bfloat16,)):
                 ti = I // B
                 kk = min(k, (O // B) * ti)
                 idx = torch.randperm((O // B) * ti, generator=g)[:kk].to(device)
-                tiles.append((idx // ti, idx % ti, ti))
+                tiles.append((idx // ti, idx % ti, I, O))
                 xs.append(x)
                 gys.append(gy)
                 refs.append(reference(x, gy, idx // ti, idx % ti, B))
             grp = TileGroup(tiles, B)
             for split in (1, "auto", 3):
-                outs = grp(xs, gys, split=split)
+                outs = grp.split(grp(xs, gys, split=split))
                 for j, (got, ref) in enumerate(zip(outs, refs)):
                     assert got.shape == ref.shape and got.dtype == dtype, f"group weight {j}: shape {tuple(got.shape)}"
                     err = err_of(got, ref)
                     assert err < tol, (f"{dtype} TileGroup B={B} unaligned={unaligned} split={split} weight {j}: "
                                        f"relative error {err:.2e} (limit {tol})")
                     worst, n, ng = max(worst, err), n + 1, ng + 1
+
+        # the training path (check=False), called more times than the ring has buffers while the GPU
+        # lags behind, then the write-back
+        B = 128 if big else 64
+        tiles, Ws = [], []
+        for I, O, k in shapes:
+            ti = I // B
+            idx = torch.randperm((O // B) * ti, generator=g)[:min(k, (O // B) * ti)].to(device)
+            tiles.append((idx // ti, idx % ti, I, O))
+            Ws.append(torch.randn(O, I, generator=g).to(device=device, dtype=dtype))
+        ks = [int(t[0].numel()) for t in tiles]
+        srcs = list(torch.randn(sum(ks), B, B, generator=g).to(device=device, dtype=dtype).split(ks))
+        grp = TileGroup(tiles, B, weights=Ws, sources=srcs)
+        calls = []
+        for _ in range(TileGroup.RING + 2):
+            xs = [torch.randn(T, I, generator=g).to(device=device, dtype=dtype) for I, _, _ in shapes]
+            gys = [torch.randn(T, O, generator=g).to(device=device, dtype=dtype) for _, O, _ in shapes]
+            calls.append((xs, gys))
+        grp(*calls[0], check=False)                # tuned (or from the cache) before the GPU is held back
+        if big:
+            torch.cuda._sleep(100_000_000)         # the calls below are queued while the GPU is busy
+        outs = [grp(xs, gys, check=False) for xs, gys in calls]
+        for (xs, gys), out in zip(calls, outs):
+            for j, (got, (r, c, _, _)) in enumerate(zip(grp.split(out), tiles)):
+                err = err_of(got, reference(xs[j], gys[j], r, c, B))
+                assert err < tol, f"{dtype} TileGroup check=False weight {j}: relative error {err:.2e} (limit {tol})"
+                worst, n, ng = max(worst, err), n + 1, ng + 1
+        before = [W.clone() for W in Ws]
+        grp.scatter()
+        for j, (W, W0, part, (r, c, I, O)) in enumerate(zip(Ws, before, srcs, tiles)):
+            to, ti = O // B, I // B
+            assert torch.equal(W.view(to, B, ti, B)[r, :, c, :], part), f"scatter: weight {j}'s tiles not written"
+            m = torch.ones(to, ti, dtype=torch.bool, device=W.device)
+            m[r, c] = False
+            m = m[:, None, :, None].expand(to, B, ti, B).reshape(O, I)
+            assert torch.equal(W[m], W0[m]), f"scatter: weight {j} changed outside its tiles"
+            n, ng = n + 1, ng + 1
     return {"device": device, "dtypes": [str(d).split(".")[-1] for d in dtypes], "checks": n, "group_checks": ng,
             "max_rel_err": float(f"{worst:.2e}")}
 

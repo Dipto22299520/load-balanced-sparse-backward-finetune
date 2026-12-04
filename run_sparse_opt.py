@@ -22,14 +22,17 @@ Arms, each a separate profile_step.py process at the same batch / seq-len:
                    sparse_dw_fused with the W pass deferred: one grouped launch per decoder layer
   sparse_dw_model d
                    the same with one grouped launch for the whole backward (more memory: every
-                   linear's X and dY stay alive until the end of backward)
-                   The Triton arms are not in the default arms (--arms ... sparse_dw_fused ...).
+                   linear's X and dY stay alive until the end of backward). The default sparse dW
+                   arm when Triton is installed; without Triton the default is sparse_dw.
+The tile arms' optimizer writes the updated tiles back with one Triton launch when Triton works
+(--writeback auto, the default; --writeback loop for one indexed copy per weight).
 
 The order of the arms rotates every repeat, so slow drift does not favour one arm.
 Output: <out>/<gpu>/<timestamp>/  (repNN/<model>/step_*.json, run logs, summary.md, summary.json)
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import statistics
@@ -56,7 +59,10 @@ TILE_ARMS = ("masked", "sparse_opt") + DW_ARMS
 DW_PAIRS = [("sparse_dw_fused", "sparse_dw"), ("sparse_dw_layer", "sparse_dw_fused"),
             ("sparse_dw_model", "sparse_dw_fused"), ("sparse_dw_model", "sparse_dw_layer")]
 ALL_ARMS = list(PLAIN_ARMS + TILE_ARMS)
-DEFAULT_ARMS = ["dx_only", "dense_linears", "masked", "sparse_opt", "sparse_dw"]
+# The default sparse dW arm: one grouped Triton launch per backward, or the cuBLAS path without Triton.
+# (find_spec only looks for the package: the parent process never touches CUDA.)
+DEFAULT_DW_ARM = "sparse_dw_model" if importlib.util.find_spec("triton") is not None else "sparse_dw"
+DEFAULT_ARMS = ["dx_only", "dense_linears", "masked", "sparse_opt", DEFAULT_DW_ARM]
 
 
 def arms(densities, chosen=DEFAULT_ARMS):
@@ -91,14 +97,16 @@ def main():
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--densities", type=float, nargs="+", default=[0.01, 0.05, 0.10])
     ap.add_argument("--arms", nargs="+", default=DEFAULT_ARMS, choices=ALL_ARMS,
-                    help="default: dx_only dense_linears masked sparse_opt sparse_dw; full, lora and the "
-                         "Triton arms (sparse_dw_fused, sparse_dw_layer, sparse_dw_model) are optional")
+                    help=f"default: {' '.join(DEFAULT_ARMS)} (sparse_dw_model needs Triton, else sparse_dw); "
+                         "full, lora and the other sparse dW arms are optional")
     ap.add_argument("--block", type=int, default=128, help="tile size for masked / sparse_opt / sparse_dw")
     ap.add_argument("--batch", type=int, nargs="+", default=[2],
                     help="batch size, one value for every model or one per model (in --models order)")
     ap.add_argument("--seq-len", type=int, default=1024)
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--warmup", type=int, default=3)
+    ap.add_argument("--writeback", default="auto", choices=["auto", "grouped", "loop"],
+                    help="tile arms' optimizer write-back (profile_step.py step --writeback)")
     ap.add_argument("--out", default=os.path.join("results", "sparse_opt"))
     args = ap.parse_args()
     if len(args.batch) not in (1, len(args.models)):
@@ -125,7 +133,8 @@ def main():
         os.makedirs(out, exist_ok=True)
         cmd = [sys.executable, PROFILE, "step", *(["--tiny"] if m == "tiny" else ["--model", m]),
                "--mode", mode, "--batch", str(args.batch_of[m]), "--seq-len", str(args.seq_len),
-               "--steps", str(args.steps), "--warmup", str(args.warmup), "--block", str(args.block), "--out", out]
+               "--steps", str(args.steps), "--warmup", str(args.warmup), "--block", str(args.block),
+               "--writeback", args.writeback, "--out", out]
         if d is not None:
             cmd += ["--density", str(d)]
         with open(os.path.join(out, f"log_{t}.txt"), "w") as log:
@@ -177,9 +186,13 @@ def summarize(args, results, failed, root):
     if "sparse_dw_model" in args.arms:
         out("- `sparse_dw_model`: the whole W pass deferred to the end of backward: one grouped launch for every "
             "tile of the model (every linear's X and dY stay alive until then).")
+    wbs = sorted({r["writeback"] for runs in results.values() for r in runs.values() if r.get("writeback")})
+    if wbs:
+        out(f"- tile optimizer write-back: {', '.join(wbs)} (grouped: one Triton launch for every weight; loop: "
+            "one indexed copy per weight)")
     out("- mean ± std across repeats; matmul ms is profiled GPU kernel time")
     out("")
-    summary = {"models": {}, "failed": failed, "root": root}
+    summary = {"models": {}, "failed": failed, "root": root, "writeback": wbs}
     for m in args.models:
         runs = lambda t: results.get((m, t), {})                                      # noqa: E731
         get = lambda t, key: [r.get(key) for r in runs(t).values()]                  # noqa: E731

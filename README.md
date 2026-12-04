@@ -149,12 +149,15 @@ python run_overnight.py     # self-test, then Phase 0 repeated many times on eac
 - the exact backward work of every mode, with and without grad-ckpt
 - that masked gradients match the dense gradient on active tiles and are zero elsewhere
 - that `dense_linears` trains exactly the tensors masked mode trains, with the same optimizer settings
-- that `sparse_opt` gives masked mode's update bit for bit
+- that `sparse_opt` gives masked mode's update bit for bit (on a GPU with Triton: through the grouped
+  write-back)
 - that `sparse_dw` computes no dense dW, and that its tile gradients match the dense masked dW
 - that the Triton kernels match an fp32 reference (uneven token counts, split-K, tile sizes 32-256,
   any visiting order; grouped: weights of different shapes in one launch, strided and unaligned
-  inputs), and that `sparse_dw_fused` gives `sparse_dw`'s tile gradients. Without a GPU the kernels
-  run in Triton's CPU interpreter (fp16 / fp32; the interpreter mishandles bf16)
+  inputs, and the fast training path called while the GPU lags behind), that the grouped write-back
+  changes exactly the active tiles, and that `sparse_dw_fused` gives `sparse_dw`'s tile gradients.
+  Without a GPU the kernels run in Triton's CPU interpreter (fp16 / fp32; the interpreter mishandles
+  bf16)
 - that `sparse_dw_layer` / `sparse_dw_model` launch once per layer / per backward, give `sparse_dw`'s
   tile gradients with and without grad-ckpt, accumulate over two backward passes, and keep W in sync
 - that LoRA adapters are bf16
@@ -226,6 +229,7 @@ python profile_step.py step --model $M --mode top_k --top-k 4
 for d in 0.01 0.05 0.10; do python profile_step.py step --model $M --mode masked --density $d; done
 python profile_step.py step --model $M --mode dense_linears     # matched baseline for masked
 python profile_step.py wave --tokens 2048          # M = batch x seq_len
+python profile_step.py launchcost                  # how fast this host drives the GPU (CPU us per call)
 python profile_step.py report --dir results
 nsys profile -o full_ft --trace cuda,nvtx python profile_step.py step --model $M --mode full --steps 5 --nvtx
 ```
@@ -242,7 +246,7 @@ Phase 0 showed that masked sparse FT costs about 1.45x the dx_only floor. Two mo
 | `sparse_dw` | `sparse_opt`, plus no dense dW: the weights are frozen, and each linear's backward computes dX densely and only its active dW tiles, as one batched cuBLAS matmul per weight. |
 | `sparse_dw_fused` | `sparse_dw` with the fused Triton kernel in `tile_kernels.py` (needs Triton, see section 1). One launch per weight. |
 | `sparse_dw_layer` | `sparse_dw_fused` with the W pass deferred: dX at once, then one grouped launch per decoder layer for all of its weights' tiles. |
-| `sparse_dw_model` | the whole W pass deferred to the end of backward: one grouped launch for every tile of the model. Keeps every linear's X and dY alive until then (about 2.4 GB more on Llama-3.2-1B at 2 x 1024 tokens; Qwen-1.5B at batch 2 and Qwen-3B no longer fit in 16 GB). |
+| `sparse_dw_model` | the whole W pass deferred to the end of backward: one grouped launch for every tile of the model. **The recommended sparse dW mode** (the default in `run_sparse_opt.py` when Triton is installed). It keeps every linear's X and dY until the end of backward, but the peak comes earlier (when backward starts and every activation is alive), so the measured peak equals `sparse_dw_fused`'s. |
 
 `sparse_dw` is the reference for the sparse W-pass. It has no pooling across weights and no load
 balancing, so the step time it reaches limits what those can still add.
@@ -273,14 +277,41 @@ all of its tiles, reading each weight's X and dY in place through a small table 
 balance. An autograd end-of-backward callback flushes anything left over, so the optimizer always sees
 complete gradients.
 
+**What the grouped run showed, and the CPU cost.** The grouped run (4080 Super,
+`results/night/rtx-4080-super/20261204-203527`):
+- Llama-3.2-1B at 5% density: `sparse_dw_model` 162.1 ms per step, against 163.0 for `sparse_dw_fused`,
+  156.6 for dx_only and 183.8 for LoRA. GPU-bound steps gain at most ~1% from grouping, because the
+  tile dW is already near its ideal. Most of what is left over dx_only is the tile optimizer
+  (2.7 ms at 5%, 9.3 ms at 20%).
+- Qwen2.5-1.5B at batch 1, which is CPU-bound, gains most: 120.2 ms against 126.5.
+- The peak memory of `sparse_dw_model` equals `sparse_dw_fused`'s (9.09 GiB on Llama at 5%).
+- The host CPU was slow at times during the night while the GPU's clocks stayed normal, and the
+  CPU-bound runs slowed down with it.
+
+Two changes therefore cut the CPU time per step:
+- `TileGroup` has a training path (`check=False`): no input checks, row strides fixed when the group
+  is built, and the address table copied through a ring of pinned buffers (no allocation or sync).
+- `TileAdamW` writes the updated tiles back into the weights with one Triton launch for every weight
+  (`TileGroup.scatter`, `--writeback grouped`) instead of one indexed copy per weight, which took about
+  0.6 ms of CPU per step on Llama. `--writeback auto` (the default) uses the grouped write-back when
+  Triton works. Both copy the same values, and the self-test checks the update bit for bit.
+
+`python profile_step.py launchcost` times these pieces on tiny tensors, so the GPU never holds the
+CPU up. It reports CPU microseconds per call for: pure Python, a PyTorch op, a CUDA launch, the
+grouped launch for 7 and 112 weights, setting the gradients, both write-backs, and fused AdamW over
+112 tensors or one. Its JSON also records the CPU's name, load, clock (performance %) and the Windows
+power plan. Compare runs to tell a slow host from a slow GPU.
+
 ```bash
 python run_sparse_opt.py                 # Llama-3.2-1B + Qwen2.5-1.5B, batch 2, 3 repeats, ~1 h
 python run_sparse_opt.py --batch 2 1     # one batch per model: Qwen2.5-1.5B needs batch 1 on 16 GB
 ```
-It runs dx_only, dense_linears, and masked / sparse_opt / sparse_dw at 1, 5 and 10%, with the order
-of the runs rotated every repeat. `summary.md` reports, per density:
-- `sparse_opt / masked` and `sparse_dw / masked`, and how much of the masked to dx_only gap each recovers
-- `sparse_dw / dx_only`: what is left after both changes
+It runs dx_only, dense_linears, and masked / sparse_opt / sparse_dw_model at 1, 5 and 10%, with the
+order of the runs rotated every repeat. Without Triton the sparse dW arm is `sparse_dw` instead;
+`--arms` picks any set. `summary.md` reports, per density:
+- `sparse_opt / masked` and `<sparse dW arm> / masked`, and how much of the masked to dx_only gap each
+  recovers
+- `<sparse dW arm> / dx_only`: what is left after both changes
 - `tile dW ms` (the measured batched tile matmuls) against `ideal tile dW ms` (density x the dense dW
   time). Their difference bounds what a pooled, load-balanced W-pass can still save per step.
 
@@ -321,8 +352,9 @@ own process, and keeps going when one fails:
 3. a clean Qwen rerun, more Phase 0 repeats, 64x64 tiles, other batch / seq-len splits, and Qwen2.5-3B
 
 After that, "core" rounds repeat until the budget (default 7 h) is used up, to show drift and noise
-over the night. Windows is kept awake, and nvidia-smi logs clocks, temperature, power and the
-processes on the GPU. Everything lands in `results/night/<gpu>/<time>/`; read `night_summary.md`
+over the night. Windows is kept awake, nvidia-smi logs clocks, temperature, power and the
+processes on the GPU, and typeperf logs the CPU's load and clock (Windows; the summary shows them per
+job, with the power plan). Everything lands in `results/night/<gpu>/<time>/`; read `night_summary.md`
 first. `--dry-run` prints the plan with time estimates, and `--smoke` checks the driver on the tiny
 model in about 2 minutes. Ctrl+C stops it and keeps what has finished.
 
@@ -339,6 +371,19 @@ rounds) runs the self-test, tilebench with the grouped columns, then `sparse_dw_
 (CPU-bound) and batch 2, Qwen2.5-3B, and 64x64 tiles. `sparse_dw_model` is left out where it does not
 fit. By hand: `python run_sparse_opt.py --models meta-llama/Llama-3.2-1B --arms dx_only lora
 sparse_dw_fused sparse_dw_layer sparse_dw_model`.
+
+**The default W pass study.** `python run_night.py --plan wpass --hours 3` (about 1.4 h, then core
+rounds) checks `sparse_dw_model` as the default path after the CPU-cost cuts:
+- the self-test, `launchcost` at the start, middle and end, and tilebench on Llama and Qwen
+- Qwen2.5-1.5B at batch 1 (CPU-bound) first, with every sparse dW variant
+- `sparse_dw_model` where the grouped run left it out: Qwen2.5-1.5B at batch 2 and Qwen2.5-3B
+- Llama-3.2-1B at 0.5-20%
+- `--writeback loop` reruns of Llama and Qwen batch 1, to put a number on the grouped write-back
+  (compare `sparse_dw_model / dx_only` between the two jobs)
+
+Every core round runs `launchcost` too, so the summary shows host speed next to the step-time ratios.
+Set the High performance power plan before you start: CPU-bound runs depend on it. The driver notes
+which plan is active.
 
 ## 8. Measurement notes
 

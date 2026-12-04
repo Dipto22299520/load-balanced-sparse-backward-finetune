@@ -13,8 +13,10 @@ What the Phase 0 numbers depend on, checked one by one:
   3b. sparse_opt (optimizer state only for active tiles) matches masked mode's update bit for bit
   3c. sparse_dw computes no dense dW, its compact tile gradients match the dense masked dW, and its
       update matches dense AdamW on those gradients bit for bit
-  3d. the Triton tile kernels (tile_kernels.py: per weight and grouped) match an fp32 reference
-      (GPU: bf16; no GPU: Triton's CPU interpreter, fp16/fp32). Skipped without Triton.
+      (3b, 3c on a GPU with Triton: through the grouped write-back, TileGroup.scatter)
+  3d. the Triton tile kernels (tile_kernels.py: per weight, grouped, the grouped training path and
+      the write-back) match an fp32 reference (GPU: bf16; no GPU: Triton's CPU interpreter,
+      fp16/fp32). Skipped without Triton.
   3e. sparse_dw_fused end to end: no dense dW, tile gradients match sparse_dw's (GPU only)
   3f. sparse_dw_layer / sparse_dw_model (deferred W pass, grouped launches) end to end: one launch per
       layer / per backward, tile gradients match sparse_dw's with and without gradient checkpointing,
@@ -241,7 +243,8 @@ def test_sparse_optimizer():
     dense_state = 2 * sum(W.numel() for W, *_ in tiles)
     frac = state / dense_state
     assert abs(frac - a.density) < 0.05, f"optimizer state is {frac:.3f} of dense, expected ~{a.density}"
-    return {"weights": len(tiles), "state_vs_dense": round(frac, 3), "active_elements_moved": moved_in}
+    return {"weights": len(tiles), "state_vs_dense": round(frac, 3), "active_elements_moved": moved_in,
+            "writeback": opt.writeback}
 
 
 def test_sparse_dw():
@@ -305,6 +308,7 @@ def test_sparse_dw():
         to, ti = W.shape[0] // B, W.shape[1] // B
         assert torch.equal(W.view(to, B, ti, B)[rows, :, cols, :], p.detach()), "W and its tile parameter disagree"
     out["active_elements_moved"] = moved_in
+    out["writeback"] = opt.writeback
     return out
 
 
@@ -391,7 +395,7 @@ def _grouped_check(dtypes):
                 assert c.n == want, f"{mode} ckpt={ckpt}: {c.n} dense matmuls in backward, expected {want} (dX only)"
                 assert wp.launches == len(wp.groups), \
                     f"{mode}: {wp.launches} tile launches in one backward, expected {len(wp.groups)} (one per group)"
-                assert not any(wp.pending), f"{mode}: tiles still pending after backward"
+                assert not any(wp.count), f"{mode}: tiles still pending after backward"
                 worst = 0.0
                 for (W, *_), pp, q in zip(model._block_tiles, model._tile_params, ref._tile_params):
                     assert W.grad is None and not W.requires_grad, "a frozen weight got a dense gradient"
@@ -411,6 +415,7 @@ def _grouped_check(dtypes):
                 to, ti = W.shape[0] // B, W.shape[1] // B
                 assert torch.equal(W.view(to, B, ti, B)[rows, :, cols, :], pp.detach()), "W and its tile parameter disagree"
             out[f"{mode}_launches_per_backward"] = wp.summary()["launches_per_backward"]
+            out[f"{mode}_writeback"] = opt.writeback
     return out
 
 
