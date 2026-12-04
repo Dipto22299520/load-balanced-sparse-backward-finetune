@@ -13,9 +13,13 @@ What the Phase 0 numbers depend on, checked one by one:
   3b. sparse_opt (optimizer state only for active tiles) matches masked mode's update bit for bit
   3c. sparse_dw computes no dense dW, its compact tile gradients match the dense masked dW, and its
       update matches dense AdamW on those gradients bit for bit
-  3d. the fused Triton tile kernel (tile_kernels.py) matches an fp32 reference (GPU: bf16; no GPU:
-      Triton's CPU interpreter, fp16/fp32). Skipped without Triton.
+  3d. the Triton tile kernels (tile_kernels.py: per weight and grouped) match an fp32 reference
+      (GPU: bf16; no GPU: Triton's CPU interpreter, fp16/fp32). Skipped without Triton.
   3e. sparse_dw_fused end to end: no dense dW, tile gradients match sparse_dw's (GPU only)
+  3f. sparse_dw_layer / sparse_dw_model (deferred W pass, grouped launches) end to end: one launch per
+      layer / per backward, tile gradients match sparse_dw's with and without gradient checkpointing,
+      they accumulate over two backward passes, and an optimizer step keeps W in sync (GPU: bf16 and
+      fp32; no GPU: the interpreter, fp32)
   4. LoRA adapters are bf16 (no fp32 matmuls)
   5. the profiler breakdown is not empty and does not count annotations
   6. using more memory than was free exits with the out-of-memory code
@@ -360,6 +364,80 @@ def test_sparse_dw_fused():
     return {"max_rel_err_vs_sparse_dw": float(f"{worst:.2e}"), "tuned_configs": len(tile_kernels.tuned_summary())}
 
 
+def _grouped_check(dtypes):
+    """sparse_dw_layer and sparse_dw_model against sparse_dw on the tiny model (see test_sparse_dw_grouped)."""
+    out = {}
+    for dtype in dtypes:
+        tol = 1e-5 if dtype == "fp32" else 1e-2
+        ref, _, _ = build(mode="sparse_dw", dtype=dtype, block=64)
+        ids = ids_for(ref)
+        ref(input_ids=ids, labels=ids).loss.backward()
+        n_lin = sum(isinstance(x, nn.Linear) for x in ps.decoder_layers(ref).modules())
+        L = len(ps.decoder_layers(ref))
+
+        def rel(a, b):
+            return ((a.float() - b.float()).abs().max() / b.float().abs().max().clamp_min(1e-12)).item()
+
+        for mode in ("sparse_dw_layer", "sparse_dw_model"):
+            for ckpt in (False, True):
+                model, a, _ = build(mode=mode, dtype=dtype, block=64, grad_ckpt=ckpt)
+                wp = model._wpass
+                assert wp is not None and len(wp.groups) == (L if mode == "sparse_dw_layer" else 1), \
+                    f"{mode}: {len(wp.groups)} groups"
+                loss = model(input_ids=ids, labels=ids).loss
+                with CountLinearMatmuls() as c:
+                    loss.backward()
+                want = n_lin - 2 + (n_lin if ckpt else 0)          # dX only, plus the recomputed forward
+                assert c.n == want, f"{mode} ckpt={ckpt}: {c.n} dense matmuls in backward, expected {want} (dX only)"
+                assert wp.launches == len(wp.groups), \
+                    f"{mode}: {wp.launches} tile launches in one backward, expected {len(wp.groups)} (one per group)"
+                assert not any(wp.pending), f"{mode}: tiles still pending after backward"
+                worst = 0.0
+                for (W, *_), pp, q in zip(model._block_tiles, model._tile_params, ref._tile_params):
+                    assert W.grad is None and not W.requires_grad, "a frozen weight got a dense gradient"
+                    assert pp.grad is not None and pp.grad.shape == q.grad.shape, f"{mode}: missing tile gradient"
+                    worst = max(worst, rel(pp.grad, q.grad))
+                assert worst < tol, f"{mode} {dtype} ckpt={ckpt}: tile gradients differ from sparse_dw's by {worst:.2e}"
+                out[f"{mode}_{dtype}{'_ckpt' if ckpt else ''}_max_rel_err"] = float(f"{worst:.2e}")
+            # a second backward adds to .grad, as autograd would
+            first = [pp.grad.clone() for pp in model._tile_params]
+            model(input_ids=ids, labels=ids).loss.backward()
+            acc = max(rel(pp.grad, 2 * g) for pp, g in zip(model._tile_params, first))
+            assert acc < tol, f"{mode}: the second backward did not accumulate ({acc:.2e})"
+            opt = ps.make_optimizer(model, a, DEV)
+            assert isinstance(opt, ps.TileAdamW) and opt.before_step is not None, f"{mode}: optimizer {type(opt).__name__}"
+            opt.step()
+            for (W, rows, cols, B), pp in zip(model._block_tiles, model._tile_params):
+                to, ti = W.shape[0] // B, W.shape[1] // B
+                assert torch.equal(W.view(to, B, ti, B)[rows, :, cols, :], pp.detach()), "W and its tile parameter disagree"
+            out[f"{mode}_launches_per_backward"] = wp.summary()["launches_per_backward"]
+    return out
+
+
+def test_sparse_dw_grouped():
+    """sparse_dw_layer / sparse_dw_model (the deferred W pass) end to end: backward runs only the dX
+    matmuls, each group's tiles come from one launch, the tile gradients match sparse_dw's with and
+    without gradient checkpointing, a second backward accumulates, and a TileAdamW step keeps W and
+    the tile parameters in sync. GPU: bf16 and fp32. No GPU: Triton's interpreter in a subprocess, fp32."""
+    try:
+        import triton  # noqa: F401
+    except ImportError:
+        raise SkipTest('Triton is not installed (Windows: pip install "triton-windows<3.7")') from None
+    if CUDA:
+        import tile_kernels
+        ok, why = tile_kernels.available(group=True)
+        if not ok:
+            raise SkipTest(why)
+        return _grouped_check(("bf16", "fp32"))
+    code = ("import json, selftest; "
+            "print('RESULT', json.dumps(selftest._grouped_check(('fp32',))))")
+    p = subprocess.run([sys.executable, "-c", code], cwd=HERE, capture_output=True, text=True, timeout=1800,
+                       env=dict(os.environ, TRITON_INTERPRET="1"))
+    assert p.returncode == 0, f"interpreter check failed:\n{p.stdout[-2000:]}\n{p.stderr[-3000:]}"
+    line = [x for x in p.stdout.splitlines() if x.startswith("RESULT ")][-1]
+    return json.loads(line[len("RESULT "):])
+
+
 def test_lora_bf16():
     m, _, info = build(mode="lora")
     dtypes = {str(p.dtype) for p in m.parameters() if p.requires_grad}
@@ -512,7 +590,7 @@ def test_attention_backend():
 
 
 TESTS = [test_backward_depth, test_masked_gradients, test_matched_baseline, test_sparse_optimizer, test_sparse_dw,
-         test_fused_kernel, test_sparse_dw_fused, test_lora_bf16, test_profiler_breakdown, test_spill_check, test_tilebench, test_arch_supported, test_report_verdicts,
+         test_fused_kernel, test_sparse_dw_fused, test_sparse_dw_grouped, test_lora_bf16, test_profiler_breakdown, test_spill_check, test_tilebench, test_arch_supported, test_report_verdicts,
          test_attention_backend]
 
 

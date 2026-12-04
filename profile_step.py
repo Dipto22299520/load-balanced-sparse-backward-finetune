@@ -32,6 +32,15 @@ Modes for `step`:
            sparse_dw with the fused Triton kernel (tile_kernels.py): reads the tiles'
            X and dY slices in place (no gathered copies) and splits the tokens of
            weights with few tiles across more programs (load balancing). Needs Triton.
+           One kernel launch per weight.
+  sparse_dw_layer
+           sparse_dw_fused with the W pass deferred: backward computes dX at once,
+           and each decoder layer's tile dW runs as ONE grouped launch once all 7
+           of its weights have their dY (7x fewer launches). Needs Triton.
+  sparse_dw_model
+           the same with the whole W pass deferred to the end of backward: one
+           launch for every tile of the model. Keeps every linear's X and dY alive
+           until then (Llama-3.2-1B at 2 x 1024 tokens: about 2 GB more).
   dense_linears
            dense FT of exactly the weights masked mode trains (every decoder
            nn.Linear weight; embeddings, LM head, norms and biases frozen).
@@ -259,8 +268,11 @@ def probe_sdpa_for_config(cfg, batch, seq_len, dtype):
     return works, {"heads": H, "kv_heads": KV, "head_dim": D, "gqa": KV < H}
 
 
-TILE_MODES = ("masked", "sparse_opt", "sparse_dw", "sparse_dw_fused")   # random block mask (density, block)
-SPARSE_DW_MODES = ("sparse_dw", "sparse_dw_fused")                       # frozen W, compact tile parameters
+TRITON_MODES = ("sparse_dw_fused", "sparse_dw_layer", "sparse_dw_model")   # tile dW from tile_kernels.py
+SPARSE_DW_MODES = ("sparse_dw",) + TRITON_MODES                              # frozen W, compact tile parameters
+TILE_MODES = ("masked", "sparse_opt") + SPARSE_DW_MODES                     # random block mask (density, block)
+TILE_GRAD_HOW = {"sparse_dw": "cublas", "sparse_dw_fused": "fused", "sparse_dw_layer": "layer",
+                 "sparse_dw_model": "model"}
 
 
 def maskable_linears(model, B):
@@ -371,16 +383,15 @@ def setup_mode(model, args, sms):
     elif args.mode in SPARSE_DW_MODES:
         # masked mode's tiles, sparse_opt's optimizer, and no dense dW at all: the weights are frozen,
         # and each linear's backward computes dX densely plus only its active dW tiles (tile_dw, or
-        # the fused Triton kernel for sparse_dw_fused).
-        fused = args.mode == "sparse_dw_fused"
-        if fused:
+        # the Triton kernels: per weight for sparse_dw_fused, deferred and grouped for _layer / _model).
+        if args.mode in TRITON_MODES:
             import tile_kernels
-            ok, why = tile_kernels.available()
+            ok, why = tile_kernels.available(group=args.mode != "sparse_dw_fused")
             if not ok:
-                print(f"sparse_dw_fused: {why}", file=sys.stderr)
+                print(f"{args.mode}: {why}", file=sys.stderr)
                 sys.exit(EXIT_ENV_PROBLEM)
         info = attach_block_masks(model, args, sms, hook=False)
-        attach_tile_grads(model, fused=fused)
+        attach_tile_grads(model, TILE_GRAD_HOW[args.mode])
 
     elif args.mode == "dense_linears":
         # Same trainable tensors as masked (and the same weight decay, see make_optimizer), no mask.
@@ -432,7 +443,8 @@ def tile_dw(x2, gy2, rows, cols, B):
 class TileGradLinear(torch.autograd.Function):
     """y = x W^T + b with a frozen W. Backward: dX = dY W (dense) and, for the compact `tiles`
     parameter (k, B, B), the active dW tiles from tile_dw. `tiles` is an input only so that
-    autograd delivers its gradient; the forward reads W, which TileAdamW keeps in sync with it."""
+    autograd delivers its gradient; the forward reads W, which TileAdamW keeps in sync with it.
+    A kernel that returns None has deferred the tiles (DeferredWPass): it sets tiles.grad itself."""
 
     @staticmethod
     def forward(ctx, x, weight, tiles, rows, cols, B, bias, kernel=None):
@@ -456,29 +468,107 @@ def _tile_grad_forward(mod, x):
                                 mod.tile_kernel)
 
 
-def attach_tile_grads(model, fused=False):
+class DeferredWPass:
+    """The deferred W pass of sparse_dw_layer / sparse_dw_model. TileGradLinear's backward computes dX
+    at once (the layer below needs it) but only records X and dY for the tile dW. When every weight of
+    a group has reported (sparse_dw_layer: the weights of one decoder layer; sparse_dw_model: every
+    weight, i.e. at the end of backward), ONE tile_kernels.TileGroup launch computes all of the group's
+    active tiles and adds them to the tile parameters' .grad.
+    Anything still pending when backward ends (a weight whose output got no gradient) is flushed by an
+    autograd final callback, with the per-weight kernel, and TileAdamW flushes before every step, so
+    the optimizer always sees complete gradients.
+    Memory: a group's X and dY stay alive until its launch. For a layer that is one layer's worth; for
+    the whole model it is every linear's X and dY (Llama-3.2-1B at 2 x 1024 tokens: about 2 GB)."""
+
+    def __init__(self, groups, B):
+        import tile_kernels
+        self.tk, self.B = tile_kernels, B
+        self.groups = [(mods, tile_kernels.TileGroup([(m.tile_rows, m.tile_cols, m.weight.shape[1] // B)
+                                                      for m in mods], B)) for mods in groups]
+        self.pending = [{} for _ in groups]
+        self.armed = False
+        self.launches = self.backwards = 0
+
+    def recorder(self, gi, slot):
+        return functools.partial(self.record, gi, slot)
+
+    def record(self, gi, slot, x2, gy2, rows, cols, B):
+        if not self.armed:                    # first weight of this backward: flush when it ends
+            torch.autograd.Variable._execution_engine.queue_callback(self.flush_all)
+            self.armed = True
+            self.backwards += 1
+        pend = self.pending[gi]
+        pend[slot] = (x2, gy2)
+        if len(pend) == len(self.groups[gi][0]):
+            self.flush(gi)
+        return None                           # no tile gradient through autograd: flush() sets .grad
+
+    def flush(self, gi):
+        pend, self.pending[gi] = self.pending[gi], {}
+        if not pend:
+            return
+        mods, grp = self.groups[gi]
+        if len(pend) == len(mods):
+            grads = list(enumerate(grp([pend[i][0] for i in range(len(mods))], [pend[i][1] for i in range(len(mods))])))
+            self.launches += 1
+        else:                                 # part of a group: per-weight kernel for the ones that reported
+            grads = [(i, self.tk.tile_dw_fused(x, g, mods[i].tile_rows, mods[i].tile_cols, self.B))
+                     for i, (x, g) in sorted(pend.items())]
+            self.launches += len(grads)
+        for i, g in grads:
+            p = mods[i].tile_params
+            g = g.to(p.dtype)
+            if p.grad is None:
+                p.grad = g
+            else:
+                p.grad.add_(g)
+
+    def flush_all(self):
+        self.armed = False
+        for gi in range(len(self.groups)):
+            self.flush(gi)
+
+    def summary(self):
+        return {"groups": len(self.groups), "weights_per_group": sorted({len(m) for m, _ in self.groups}),
+                "tiles_per_group": sorted({g.n for _, g in self.groups}),
+                "launches_per_backward": round(self.launches / self.backwards, 2) if self.backwards else None}
+
+
+def attach_tile_grads(model, how="cublas"):
     """sparse_dw: freeze every masked weight and give its module a compact (k, B, B) parameter with
     the active tiles' current values. The module's forward becomes TileGradLinear, so backward
     computes only those tiles of dW. model._tile_params lines up with model._block_tiles.
-    fused=True (sparse_dw_fused): the tiles come from tile_kernels.tile_dw_fused instead of tile_dw,
-    with the visiting order (row-major) and int32 indices prepared once here."""
-    owner = {id(m.weight): m for m in decoder_layers(model).modules() if isinstance(m, nn.Linear)}
-    model._tile_params = []
+    how: cublas (sparse_dw: tile_dw), fused (sparse_dw_fused: tile_kernels.tile_dw_fused per weight,
+    with the visiting order and int32 indices prepared once here), layer / model (sparse_dw_layer /
+    sparse_dw_model: DeferredWPass, one grouped launch per decoder layer / per backward)."""
+    owner = {id(m.weight): (name, m) for name, m in decoder_layers(model).named_modules() if isinstance(m, nn.Linear)}
+    model._tile_params, model._wpass, named = [], None, []
     for W, rows, cols, B in model._block_tiles:
-        mod = owner[id(W)]
+        name, mod = owner[id(W)]
         to, ti = W.shape[0] // B, W.shape[1] // B
         W.requires_grad_(False)
         with torch.no_grad():
             p = nn.Parameter(W.view(to, B, ti, B)[rows, :, cols, :].clone())
         mod.register_parameter("tile_params", p)
         mod.tile_rows, mod.tile_cols, mod.tile_B, mod.tile_kernel = rows, cols, B, None
-        if fused:
-            import tile_kernels
+        if how != "cublas":
             mod.tile_rows, mod.tile_cols = rows.to(torch.int32), cols.to(torch.int32)
+        if how == "fused":
+            import tile_kernels
             order = tile_kernels.row_major_order(mod.tile_rows, mod.tile_cols, ti)
             mod.tile_kernel = functools.partial(tile_kernels.tile_dw_fused, order=order)
         mod.forward = functools.partial(_tile_grad_forward, mod)
         model._tile_params.append(p)
+        named.append((name, mod))
+    if how in ("layer", "model"):
+        groups = {}
+        for name, mod in named:              # names inside model.model.layers start with the layer index
+            groups.setdefault(name.split(".")[0] if how == "layer" else "all", []).append(mod)
+        groups = list(groups.values())
+        model._wpass = DeferredWPass(groups, model._block_tiles[0][3])
+        for gi, mods in enumerate(groups):
+            for slot, mod in enumerate(mods):
+                mod.tile_kernel = model._wpass.recorder(gi, slot)
 
 
 class TileAdamW:
@@ -494,8 +584,8 @@ class TileAdamW:
     sparse_dw: `shadows` are the compact tile parameters, whose gradients autograd fills directly
     (TileGradLinear), so there is no dense dW to gather."""
 
-    def __init__(self, tiles, shadows=None, **kw):
-        self.tiles, made = [], []
+    def __init__(self, tiles, shadows=None, before_step=None, **kw):
+        self.tiles, made, self.before_step = [], [], before_step
         with torch.no_grad():
             for i, (W, rows, cols, B) in enumerate(tiles):
                 to, ti = W.shape[0] // B, W.shape[1] // B
@@ -507,6 +597,8 @@ class TileAdamW:
 
     @torch.no_grad()
     def step(self):
+        if self.before_step is not None:      # sparse_dw_layer / _model: tiles still pending (normally none)
+            self.before_step()
         for W, rows, cols, to, ti, B, s in self.tiles:
             if W.grad is not None:            # sparse_opt: gather the tiles from the dense dW
                 s.grad = W.grad.reshape(to, B, ti, B)[rows, :, cols, :]
@@ -534,7 +626,9 @@ def make_optimizer(model, args, device):
     if args.mode == "sparse_opt":
         return TileAdamW(model._block_tiles, **kw)
     if args.mode in SPARSE_DW_MODES:
-        return TileAdamW(model._block_tiles, shadows=model._tile_params, **kw)
+        wp = getattr(model, "_wpass", None)
+        return TileAdamW(model._block_tiles, shadows=model._tile_params,
+                         before_step=wp.flush_all if wp is not None else None, **kw)
     return torch.optim.AdamW(params, **kw)
 
 
@@ -740,9 +834,11 @@ def cmd_step(args):
         "step_spread": round(max(times) / step_s, 3),
         **info,
     }
-    if args.mode == "sparse_dw_fused":
+    if args.mode in TRITON_MODES:
         import tile_kernels
         result["tile_kernel"] = tile_kernels.tuned_summary()
+    if getattr(model, "_wpass", None) is not None:
+        result["wpass"] = model._wpass.summary()
 
     print("\n" + "=" * 72)
     print(f"mode={tag}  model={result['model']}  device={info_gpu['name']} ({sms} SMs)")
@@ -894,12 +990,18 @@ def cmd_tilebench(args):
       sparse_dw     tile_dw exactly as sparse_dw runs it: gathers + per-weight matmul
       fused         tile_kernels.tile_dw_fused per weight, split=1: reads the tiles in place (no gathers)
       fused+split   the same with split-K load balancing for weights with few tiles (sparse_dw_fused)
+      layer         tile_kernels.TileGroup, one launch per decoder layer, split=1 (sparse_dw_layer)
+      layer+split   the same with split-K load balancing
+      all           one TileGroup launch for every tile of the model, split=1 (sparse_dw_model)
+      all+split     the same with split-K load balancing
     The three cuBLAS matmul variants read pre-gathered tiles, so they time the kernels alone; the
-    sparse_dw and fused columns are whole paths and compare directly. The fused columns need Triton
-    and also run at densities where the gathered copies do not fit in memory."""
+    sparse_dw and Triton columns are whole paths and compare directly. The Triton columns need Triton
+    and also run at densities where the gathered copies do not fit in memory. Each column is one
+    backward's tile dW launched back to back, so at low density it can be bound by the CPU's launch
+    rate (per-weight: ~112 launches on Llama-3.2-1B), which is what the grouped columns remove."""
     device = get_device()
     cuda = device.type == "cuda"
-    dtype = torch.bfloat16
+    dtype = torch.bfloat16 if cuda else torch.float32      # CPU: only a check (Triton's interpreter needs fp32)
     T, B = args.tokens, args.block
     shapes, L = linear_shapes(args)
     shapes = [s for s in shapes if s[1] % B == 0 and s[2] % B == 0]
@@ -950,15 +1052,19 @@ def cmd_tilebench(args):
           f"weights | tokens {T} | tile {B} | dense dW {ms_dense:.2f} ms "
           f"({2 * T * total_params / (ms_dense * 1e-3) / 1e12:.1f} TFLOP/s)")
 
-    fused_ok, fused_why = False, ""
+    fused_ok, fused_why, group_ok, group_why = False, "", False, ""
     try:
         import tile_kernels
         fused_ok, fused_why = tile_kernels.available()
-        fused_ok = fused_ok and cuda
+        fused_ok = fused_ok and (cuda or tile_kernels.INTERPRET)
+        if fused_ok:
+            group_ok, group_why = tile_kernels.available(group=True)
     except Exception as ex:                                  # noqa: BLE001  (broken Triton install)
         fused_why = f"{type(ex).__name__}: {ex}"
     if not fused_ok:
-        print(f"fused columns skipped: {fused_why or 'needs a CUDA GPU'}")
+        print(f"Triton columns skipped: {fused_why or 'needs a CUDA GPU'}")
+    elif not group_ok:
+        print(f"grouped columns skipped: {group_why}")
 
     def rel_err(got, ref):
         return ((got.float() - ref).abs().max() / ref.abs().max()).item()
@@ -991,8 +1097,22 @@ def cmd_tilebench(args):
                 for split in (1, "auto"):
                     got = tile_kernels.tile_dw_fused(x, gy, r32, c32, B, order=od, split=split)
                     worst = max(worst, rel_err(got, ref))
+            nw = len(shapes)
+            if group_ok:
+                # the deferred W pass: one launch per layer, or one for the whole model
+                spec = [(a[2], a[3], shapes[t[1]][2] // B) for a, t in zip(fargs, tiles)]
+                lgroups = [tile_kernels.TileGroup(spec[l * nw:(l + 1) * nw], B) for l in range(L)]
+                agroup = tile_kernels.TileGroup(spec, B)
+                lx = [[a[0] for a in fargs[l * nw:(l + 1) * nw]] for l in range(L)]
+                lg = [[a[1] for a in fargs[l * nw:(l + 1) * nw]] for l in range(L)]
+                ax, ag = [a[0] for a in fargs], [a[1] for a in fargs]
+                for split in (1, "auto"):
+                    for got, ref in zip(lgroups[0](lx[0], lg[0], split=split), refs):
+                        worst = max(worst, rel_err(got, ref))
+                    for got, ref in zip(agroup(ax, ag, split=split)[:nw], refs):
+                        worst = max(worst, rel_err(got, ref))
             if worst >= 1e-2:
-                raise SystemExit(f"tilebench: the fused kernel differs from the dense dW by {worst:.2e} "
+                raise SystemExit(f"tilebench: a Triton kernel differs from the dense dW by {worst:.2e} "
                                  "(limit 1e-2)")
 
             def fused(split):
@@ -1002,6 +1122,18 @@ def cmd_tilebench(args):
                 return run
             row.update({"fused_ms": bench(fused(1)), "fused_split_ms": bench(fused("auto")),
                         "fused_max_rel_err": float(f"{worst:.2e}")})
+            if group_ok:
+                def grouped(per_layer, split):
+                    def run():
+                        if per_layer:
+                            for l in range(L):
+                                lgroups[l](lx[l], lg[l], split=split)
+                        else:
+                            agroup(ax, ag, split=split)
+                    return run
+                row.update({"layer_ms": bench(grouped(True, 1)), "layer_split_ms": bench(grouped(True, "auto")),
+                            "all_ms": bench(grouped(False, 1)), "all_split_ms": bench(grouped(False, "auto"))})
+                del lgroups, agroup, lx, lg, ax, ag
             del fargs
         if cuda:
             torch.cuda.empty_cache()
@@ -1015,21 +1147,31 @@ def cmd_tilebench(args):
     def ms(r, k):
         return "n/a" if r.get(k) is None else f"{r[k]:.2f}"
     print(f"\nms per backward; (x%) = ideal / measured, i.e. efficiency against dense matmul speed")
+    print("cuBLAS")
     print(f"{'density':>7} {'tiles':>6} {'ideal':>7} {'per-weight':>13} {'pooled/layer':>13} {'pooled/all':>13} "
-          f"{'gathers':>8} {'sparse_dw':>10} {'fused':>13} {'fused+split':>13}")
+          f"{'gathers':>8} {'sparse_dw':>10}")
     for r in rows:
         print(f"{r['density']:>7g} {r['active_tiles']:>6} {r['ideal_ms']:>7.2f} {eff(r, 'per_weight_ms'):>13} "
               f"{eff(r, 'pooled_layer_ms'):>13} {eff(r, 'pooled_all_ms'):>13} {ms(r, 'gathers_ms'):>8} "
-              f"{ms(r, 'sparse_dw_ms'):>10} {eff(r, 'fused_ms'):>13} {eff(r, 'fused_split_ms'):>13}")
+              f"{ms(r, 'sparse_dw_ms'):>10}")
         if "skipped" in r:
             print(f"{'':>7} bmm columns skipped: {r['skipped']}")
-    print("per-weight / pooled: cuBLAS bmm on pre-gathered tiles (kernel only). sparse_dw: gathers + per-weight "
-          "bmm. fused: tile_kernels.py, in place, no split. fused+split: the same with split-K load balancing.")
+    print("per-weight / pooled: cuBLAS bmm on pre-gathered tiles (kernel only). sparse_dw: gathers + per-weight bmm.")
     if fused_ok:
-        print("fused kernel configs (tuned per tile count):")
+        tcols = ["fused_ms", "fused_split_ms", "layer_ms", "layer_split_ms", "all_ms", "all_split_ms"]
+        print("\nTriton (tile_kernels.py, tiles read in place)")
+        print(f"{'density':>7} {'tiles':>6} {'ideal':>7} " + " ".join(
+            f"{c[:-3].replace('_split', '+split'):>13}" for c in tcols))
+        for r in rows:
+            print(f"{r['density']:>7g} {r['active_tiles']:>6} {r['ideal_ms']:>7.2f} "
+                  + " ".join(f"{eff(r, c):>13}" for c in tcols))
+        print("fused: one launch per weight. layer: one per decoder layer. all: one for the model. "
+              "+split: split-K load balancing.")
+        print("kernel configs (tuned, or from the cache file):")
         for t in tile_kernels.tuned_summary():
-            print(f"   tiles {t['tiles']:>6} split mode {t['split_mode']:>4}: BM {t['BM']} BK {t['BK']} "
-                  f"warps {t['warps']} stages {t['stages']} split {t['split']}  {t['ms']} ms")
+            print(f"   {t['kernel']:>6} tiles {t['tiles']:>6} weights {t['weights']:>4} split mode {t['split_mode']:>4}: "
+                  f"BM {t['BM']} BK {t['BK']} warps {t['warps']} stages {t['stages']} split {t['split']}  "
+                  f"{t['ms']} ms ({t['source']})")
     os.makedirs(args.out, exist_ok=True)
     name = "tiny" if args.tiny else re.sub(r"[^a-z0-9.]+", "-", args.model.split("/")[-1].lower())
     path = os.path.join(args.out, f"tilebench_{name}_M{T}_B{B}.json")
@@ -1038,6 +1180,7 @@ def cmd_tilebench(args):
                    "shapes": shapes, "tokens": T, "block": B, "reps": reps, "versions": versions(),
                    "timestamp": datetime.now().isoformat(timespec="seconds"), "rows": rows,
                    "fused": {"available": fused_ok, "why_not": None if fused_ok else fused_why,
+                             "group_available": group_ok, "group_why_not": None if group_ok else group_why,
                              "configs": tile_kernels.tuned_summary() if fused_ok else []}}, f, indent=2)
     print(f"\nsaved {path}")
 
@@ -1295,8 +1438,7 @@ def _label(r):
     base = {"masked": f"masked {r.get('density'):g}" if r.get("density") is not None else "masked",
             "sparse_opt": f"sparse_opt {r.get('density'):g}" if r.get("density") is not None else "sparse_opt",
             "sparse_dw": f"sparse_dw {r.get('density'):g}" if r.get("density") is not None else "sparse_dw",
-            "sparse_dw_fused": f"sparse_dw_fused {r.get('density'):g}" if r.get("density") is not None
-            else "sparse_dw_fused",
+            **{k: f"{k} {r.get('density'):g}" if r.get("density") is not None else k for k in TRITON_MODES},
             "top_k": f"top_k {r.get('top_k')}", "lora": f"lora r={r.get('lora_r') or 16}"}.get(m, m)
     return base + (f" [{r['tag']}]" if r.get("tag") else "")
 
@@ -1371,8 +1513,8 @@ def cmd_report(args):
     # --- step table
     if runs:
         order = {"full": 0, "dense_linears": 1, "dx_only": 2, "lora": 3, "top_k": 4, "masked": 5, "sparse_opt": 6,
-                 "sparse_dw": 7, "sparse_dw_fused": 8}
-        rows = sorted(runs.items(), key=lambda kv: (order.get(kv[1]["mode"], 9), kv[1].get("density") or 0,
+                 "sparse_dw": 7, "sparse_dw_fused": 8, "sparse_dw_layer": 9, "sparse_dw_model": 10}
+        rows = sorted(runs.items(), key=lambda kv: (order.get(kv[1]["mode"], 11), kv[1].get("density") or 0,
                                                      kv[1].get("top_k") or 0, kv[0]))
         cats = ["matmul", "attention", "optimizer", "other", "memcpy/memset"]
         out("## Step time")
@@ -1420,7 +1562,7 @@ def cmd_report(args):
     if m5 and dx:
         ratios["masked 0.05 / dx_only"] = m5["step_ms_median"] / dx["step_ms_median"]
     # sparse_opt: masked mode with AdamW state and update only for the active tiles.
-    # sparse_dw: sparse_opt without the dense dW. sparse_dw_fused: the same with the fused kernel.
+    # sparse_dw: sparse_opt without the dense dW. sparse_dw_fused / _layer / _model: the Triton kernels.
     for r in sorted((r for r in untagged.values() if r["mode"] in ("sparse_opt",) + SPARSE_DW_MODES
                      and r.get("density") is not None), key=lambda r: (r["mode"], r["density"])):
         same = next((x for x in masked if abs(x["density"] - r["density"]) < 1e-9), None)
@@ -1618,7 +1760,7 @@ def main():
     s.add_argument("--model", default="meta-llama/Llama-3.2-1B")
     s.add_argument("--tiny", action="store_true", help="random tiny Llama, no download (smoke test)")
     s.add_argument("--mode", default="full", choices=["full", "dx_only", "lora", "top_k", "masked", "dense_linears",
-                                                         "sparse_opt", "sparse_dw", "sparse_dw_fused"])
+                                                         "sparse_opt", "sparse_dw", *TRITON_MODES])
     s.add_argument("--batch", type=int, default=2)
     s.add_argument("--seq-len", type=int, default=1024)
     s.add_argument("--dtype", default="bf16", choices=["bf16", "fp32"])

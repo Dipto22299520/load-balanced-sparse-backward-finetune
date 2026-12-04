@@ -16,8 +16,14 @@ Arms, each a separate profile_step.py process at the same batch / seq-len:
                    the active dW tiles (one batched cuBLAS matmul per weight, no pooling or balancing)
   sparse_dw_fused d
                    sparse_dw with the fused Triton kernel (tile_kernels.py): tiles read in place, no
-                   gathered copies, split-K load balancing for weights with few tiles. Needs Triton;
-                   not in the default arms (--arms ... sparse_dw_fused).
+                   gathered copies, split-K load balancing for weights with few tiles. One launch per
+                   weight. Needs Triton.
+  sparse_dw_layer d
+                   sparse_dw_fused with the W pass deferred: one grouped launch per decoder layer
+  sparse_dw_model d
+                   the same with one grouped launch for the whole backward (more memory: every
+                   linear's X and dY stay alive until the end of backward)
+                   The Triton arms are not in the default arms (--arms ... sparse_dw_fused ...).
 
 The order of the arms rotates every repeat, so slow drift does not favour one arm.
 Output: <out>/<gpu>/<timestamp>/  (repNN/<model>/step_*.json, run logs, summary.md, summary.json)
@@ -43,8 +49,12 @@ PROFILE = os.path.join(HERE, "profile_step.py")
 
 
 PLAIN_ARMS = ("dx_only", "dense_linears", "full", "lora")       # no density
-TILE_ARMS = ("masked", "sparse_opt", "sparse_dw", "sparse_dw_fused")
-DW_ARMS = ("sparse_dw", "sparse_dw_fused")                      # no dense dW
+TRITON_ARMS = ("sparse_dw_fused", "sparse_dw_layer", "sparse_dw_model")
+DW_ARMS = ("sparse_dw",) + TRITON_ARMS                          # no dense dW
+TILE_ARMS = ("masked", "sparse_opt") + DW_ARMS
+# paired "a / b" step-time ratios between the sparse dW arms, shown when both arms ran
+DW_PAIRS = [("sparse_dw_fused", "sparse_dw"), ("sparse_dw_layer", "sparse_dw_fused"),
+            ("sparse_dw_model", "sparse_dw_fused"), ("sparse_dw_model", "sparse_dw_layer")]
 ALL_ARMS = list(PLAIN_ARMS + TILE_ARMS)
 DEFAULT_ARMS = ["dx_only", "dense_linears", "masked", "sparse_opt", "sparse_dw"]
 
@@ -81,8 +91,8 @@ def main():
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--densities", type=float, nargs="+", default=[0.01, 0.05, 0.10])
     ap.add_argument("--arms", nargs="+", default=DEFAULT_ARMS, choices=ALL_ARMS,
-                    help="default: dx_only dense_linears masked sparse_opt sparse_dw; full, lora and "
-                         "sparse_dw_fused are optional")
+                    help="default: dx_only dense_linears masked sparse_opt sparse_dw; full, lora and the "
+                         "Triton arms (sparse_dw_fused, sparse_dw_layer, sparse_dw_model) are optional")
     ap.add_argument("--block", type=int, default=128, help="tile size for masked / sparse_opt / sparse_dw")
     ap.add_argument("--batch", type=int, nargs="+", default=[2],
                     help="batch size, one value for every model or one per model (in --models order)")
@@ -147,8 +157,8 @@ def main():
 def summarize(args, results, failed, root):
     L = []
     out = L.append
-    out("# Tile-sparse optimizer (sparse_opt) and sparse dW (sparse_dw" +
-        (", sparse_dw_fused" if "sparse_dw_fused" in args.arms else "") + ") vs masked FT")
+    out("# Tile-sparse optimizer (sparse_opt) and sparse dW (" + ", ".join(a for a in DW_ARMS if a in args.arms)
+        + ") vs masked FT")
     out("")
     out(f"- GPU: **{gpu_name()}** | seq {args.seq_len} | tile {args.block} | {args.steps} timed steps | "
         f"{args.repeats} repeats, arm order rotated each repeat")
@@ -159,7 +169,14 @@ def summarize(args, results, failed, root):
         "one batched cuBLAS matmul per weight (no pooling across weights, no load balancing).")
     if "sparse_dw_fused" in args.arms:
         out("- `sparse_dw_fused`: sparse_dw with the fused Triton kernel: tiles read in place (no gathered "
-            "copies), split-K load balancing for weights with few tiles, configs tuned per tile count.")
+            "copies), split-K load balancing for weights with few tiles, configs tuned per tile count. "
+            "One launch per weight.")
+    if "sparse_dw_layer" in args.arms:
+        out("- `sparse_dw_layer`: the W pass deferred: dX at once, then one grouped Triton launch per decoder "
+            "layer for all of its weights' tiles.")
+    if "sparse_dw_model" in args.arms:
+        out("- `sparse_dw_model`: the whole W pass deferred to the end of backward: one grouped launch for every "
+            "tile of the model (every linear's X and dY stay alive until then).")
     out("- mean ± std across repeats; matmul ms is profiled GPU kernel time")
     out("")
     summary = {"models": {}, "failed": failed, "root": root}
@@ -216,8 +233,9 @@ def summarize(args, results, failed, root):
                 row["tile dW ms" if v == "sparse_dw" else f"{v} tile dW ms"] = stat([mw[i] - mx[i] for i in ct])
             ci = [i for i in sorted(set(mx) & set(ml)) if None not in (mx[i], ml[i])]
             row["ideal tile dW ms"] = stat([d * (ml[i] - mx[i]) for i in ci])
-            ms_a, ms_b = ms(tag("sparse_dw_fused", d)), ms(tag("sparse_dw", d))
-            row["sparse_dw_fused / sparse_dw"] = stat([ms_a[i] / ms_b[i] for i in sorted(set(ms_a) & set(ms_b))])
+            for a_, b_ in DW_PAIRS:
+                ms_a, ms_b = ms(tag(a_, d)), ms(tag(b_, d))
+                row[f"{a_} / {b_}"] = stat([ms_a[i] / ms_b[i] for i in sorted(set(ms_a) & set(ms_b))])
             ratios[d] = row
             opt_lines.append(f"| {d:g} | {fmt(row['sparse_opt / masked'], 3)} | {fmt(gap, pct=True)} | "
                              f"{fmt(row['sparse_opt / dx_only'], 3)} | {fmt(row['masked / dx_only'], 3)} | "
@@ -243,17 +261,19 @@ def summarize(args, results, failed, root):
                 "matmul(dx_only). ideal tile dW ms = density x (matmul(dense_linears) - matmul(dx_only)), the "
                 "same work at dense matmul efficiency.")
             out("")
-        if all(a in args.arms for a in DW_ARMS):
-            out("| density | sparse_dw_fused / sparse_dw |")
-            out("|---:|---:|")
+        pairs = [f"{a_} / {b_}" for a_, b_ in DW_PAIRS if a_ in args.arms and b_ in args.arms]
+        if pairs:
+            out("| density | " + " | ".join(pairs) + " |")
+            out("|---:|" + "---:|" * len(pairs))
             for d in args.densities:
-                out(f"| {d:g} | {fmt(ratios[d]['sparse_dw_fused / sparse_dw'], 3)} |")
+                out(f"| {d:g} | " + " | ".join(fmt(ratios[d][k], 3) for k in pairs) + " |")
             out("")
-            out("The fused kernel against the cuBLAS path, paired within each repeat. Below 1 is faster.")
+            out("The sparse dW variants against each other, paired within each repeat. Below 1 is faster.")
             out("")
         if "lora" in args.arms:
             lo = ms("lora")
-            shown = [a for a in ("sparse_dw_fused", "sparse_dw", "sparse_opt", "masked") if a in args.arms]
+            shown = [a for a in ("sparse_dw_model", "sparse_dw_layer", "sparse_dw_fused", "sparse_dw", "sparse_opt",
+                                 "masked") if a in args.arms]
             out("| density | " + " | ".join(f"{a} / lora" for a in shown) + " |")
             out("|---:|" + "---:|" * len(shown))
             for d in args.densities:
