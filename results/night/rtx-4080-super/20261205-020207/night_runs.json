@@ -1,0 +1,2481 @@
+{
+  "started": "2026-12-05T02:02:07",
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "hours": 6.0,
+  "jobs": [
+    {
+      "name": "selftest",
+      "what": "self-test (incl. the write-back kernel)",
+      "kind": "selftest",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T02:02:07",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\selftest",
+      "env": {}
+    },
+    {
+      "name": "launchcost_start",
+      "what": "launch cost at the start (host speed before the long jobs)",
+      "kind": "launchcost",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T02:02:22",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\launchcost_start",
+      "env": {}
+    },
+    {
+      "name": "tb1_llama_M2048_B128",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T02:02:39",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\tb1_llama_M2048_B128",
+      "env": {}
+    },
+    {
+      "name": "tb1_qwen_M1024_B128",
+      "what": "tilebench Qwen2.5-1.5B M=1024 B=128",
+      "kind": "tilebench",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T02:02:58",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\tb1_qwen_M1024_B128",
+      "env": {}
+    },
+    {
+      "name": "wpass_qwen_b1",
+      "what": "Qwen-1.5B batch 1 (CPU-bound: what the CPU-cost cuts are for), 6 repeats",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 15.9,
+      "started": "2026-12-05T02:03:16",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "wpass_qwen_b2",
+      "what": "Qwen-1.5B batch 2 with sparse_dw_model (left out of the grouped run), 4 repeats",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 12.9,
+      "started": "2026-12-05T02:19:10",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_qwen_b2",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "wpass_qwen3b",
+      "what": "Qwen-3B batch 1 with sparse_dw_model (left out of the grouped run), 4 repeats",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 16.2,
+      "started": "2026-12-05T02:32:01",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_qwen3b",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "launchcost_mid",
+      "what": "launch cost halfway",
+      "kind": "launchcost",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T02:48:16",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\launchcost_mid",
+      "env": {}
+    },
+    {
+      "name": "wpass_llama",
+      "what": "Llama, 6 densities 0.5-20%, 5 repeats",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 23.1,
+      "started": "2026-12-05T02:48:31",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_llama",
+      "env": {}
+    },
+    {
+      "name": "wpass_llama_loop",
+      "what": "Llama with the per-weight write-back (--writeback loop): compare sparse_dw_model / dx_only with wpass_llama",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 5.9,
+      "started": "2026-12-05T03:11:35",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_llama_loop",
+      "env": {}
+    },
+    {
+      "name": "wpass_qwen_b1_loop",
+      "what": "Qwen-1.5B batch 1 with the per-weight write-back: compare with wpass_qwen_b1",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 5.2,
+      "started": "2026-12-05T03:17:30",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_qwen_b1_loop",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "wpass_llama_b1",
+      "what": "Llama batch 1 (shorter GPU work per step: closer to CPU-bound), 4 repeats",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 12.0,
+      "started": "2026-12-05T03:22:42",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_llama_b1",
+      "env": {}
+    },
+    {
+      "name": "wpass_llama_chain",
+      "what": "Llama: masked -> sparse_opt -> sparse_dw -> sparse_dw_model with the grouped write-back",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 8.6,
+      "started": "2026-12-05T03:34:44",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_llama_chain",
+      "env": {}
+    },
+    {
+      "name": "wpass_llama_block64",
+      "what": "Llama, 64x64 tiles (4x the tiles per launch and per write-back)",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 6.3,
+      "started": "2026-12-05T03:43:19",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\wpass_llama_block64",
+      "env": {}
+    },
+    {
+      "name": "tb2_llama_M2048_B128",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T03:49:38",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\tb2_llama_M2048_B128",
+      "env": {}
+    },
+    {
+      "name": "launchcost_end",
+      "what": "launch cost after the main plan",
+      "kind": "launchcost",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T03:49:58",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\launchcost_end",
+      "env": {}
+    },
+    {
+      "name": "core01_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T03:50:14",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core01_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core01_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T03:50:30",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core01_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core01_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T03:50:44",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core01_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core01_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T03:53:16",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core01_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core02_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T03:55:16",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core02_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core02_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T03:55:32",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core02_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core02_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T03:55:46",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core02_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core02_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T03:58:18",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core02_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core03_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:00:21",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core03_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core03_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:00:37",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core03_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core03_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T04:00:51",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core03_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core03_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T04:03:26",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core03_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core04_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:05:25",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core04_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core04_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:05:41",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core04_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core04_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T04:05:54",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core04_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core04_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T04:08:24",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core04_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core05_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:10:32",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core05_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core05_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:10:48",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core05_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core05_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T04:11:02",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core05_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core05_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T04:13:36",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core05_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core06_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:15:38",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core06_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core06_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:15:54",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core06_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core06_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T04:16:08",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core06_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core06_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T04:18:36",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core06_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core07_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:20:35",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core07_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core07_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:20:51",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core07_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core07_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T04:21:04",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core07_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core07_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T04:23:37",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core07_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core08_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:25:41",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core08_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core08_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:25:57",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core08_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core08_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T04:26:12",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core08_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core08_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T04:28:44",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core08_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core09_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:30:49",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core09_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core09_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:31:05",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core09_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core09_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T04:31:19",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core09_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core09_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T04:33:50",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core09_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core10_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:35:56",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core10_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core10_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:36:12",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core10_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core10_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T04:36:26",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core10_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core10_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T04:38:56",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core10_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core11_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:40:58",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core11_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core11_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:41:15",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core11_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core11_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T04:41:28",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core11_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core11_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T04:44:02",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core11_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core12_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:46:03",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core12_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core12_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:46:19",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core12_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core12_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.4,
+      "started": "2026-12-05T04:46:33",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core12_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core12_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T04:49:00",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core12_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core13_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:51:07",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core13_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core13_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:51:24",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core13_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core13_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T04:51:38",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core13_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core13_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T04:54:14",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core13_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core14_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T04:56:21",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core14_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core14_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T04:56:37",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core14_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core14_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T04:56:51",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core14_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core14_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T04:59:26",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core14_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core15_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:01:32",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core15_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core15_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:01:48",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core15_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core15_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T05:02:01",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core15_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core15_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T05:04:35",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core15_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core16_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:06:39",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core16_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core16_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:06:56",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core16_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core16_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:07:09",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core16_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core16_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T05:09:38",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core16_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core17_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:11:39",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core17_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core17_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:11:55",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core17_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core17_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T05:12:09",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core17_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core17_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T05:14:42",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core17_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core18_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:16:48",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core18_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core18_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:17:04",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core18_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core18_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:17:18",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core18_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core18_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T05:19:49",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core18_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core19_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:21:57",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core19_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core19_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:22:14",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core19_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core19_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:22:27",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core19_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core19_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T05:24:56",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core19_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core20_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:27:00",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core20_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core20_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:27:16",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core20_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core20_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:27:29",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core20_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core20_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T05:29:59",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core20_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core21_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:32:04",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core21_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core21_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:32:20",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core21_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core21_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:32:35",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core21_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core21_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T05:35:06",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core21_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core22_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:37:08",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core22_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core22_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:37:25",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core22_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core22_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T05:37:38",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core22_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core22_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T05:40:13",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core22_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core23_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:42:18",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core23_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core23_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:42:35",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core23_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core23_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:42:49",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core23_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core23_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T05:45:20",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core23_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core24_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:47:23",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core24_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core24_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:47:39",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core24_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core24_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:47:52",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core24_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core24_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T05:50:23",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core24_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core25_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:52:25",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core25_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core25_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:52:41",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core25_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core25_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:52:55",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core25_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core25_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T05:55:28",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core25_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core26_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T05:57:34",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core26_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core26_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T05:57:50",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core26_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core26_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T05:58:04",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core26_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core26_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:00:36",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core26_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core27_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:02:40",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core27_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core27_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:02:56",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core27_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core27_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T06:03:10",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core27_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core27_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:05:42",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core27_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core28_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:07:46",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core28_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core28_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:08:03",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core28_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core28_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T06:08:17",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core28_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core28_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T06:10:48",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core28_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core29_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:12:49",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core29_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core29_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:13:06",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core29_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core29_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T06:13:19",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core29_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core29_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:15:54",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core29_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core30_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:18:01",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core30_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core30_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:18:17",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core30_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core30_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T06:18:31",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core30_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core30_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:21:05",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core30_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core31_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:23:09",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core31_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core31_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:23:26",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core31_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core31_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T06:23:40",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core31_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core31_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:26:13",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core31_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core32_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:28:17",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core32_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core32_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:28:33",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core32_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core32_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T06:28:47",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core32_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core32_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:31:20",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core32_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core33_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:33:24",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core33_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core33_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:33:41",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core33_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core33_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T06:33:55",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core33_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core33_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:36:30",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core33_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core34_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:38:34",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core34_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core34_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:38:51",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core34_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core34_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T06:39:04",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core34_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core34_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:41:36",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core34_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core35_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:43:39",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core35_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core35_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:43:56",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core35_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core35_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T06:44:10",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core35_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core35_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T06:46:47",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core35_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core36_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:48:46",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core36_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core36_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:49:02",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core36_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core36_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T06:49:15",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core36_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core36_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:51:44",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core36_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core37_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:53:52",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core37_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core37_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:54:08",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core37_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core37_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T06:54:22",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core37_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core37_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T06:56:55",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core37_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core38_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T06:58:59",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core38_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core38_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T06:59:16",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core38_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core38_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T06:59:30",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core38_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core38_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T07:02:03",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core38_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core39_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:04:09",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core39_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core39_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:04:25",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core39_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core39_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T07:04:39",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core39_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core39_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T07:07:07",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core39_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core40_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:09:09",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core40_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core40_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:09:26",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core40_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core40_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T07:09:40",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core40_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core40_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T07:12:15",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core40_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core41_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:14:19",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core41_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core41_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:14:35",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core41_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core41_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T07:14:49",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core41_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core41_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T07:17:22",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core41_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core42_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:19:27",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core42_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core42_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:19:43",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core42_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core42_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T07:19:57",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core42_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core42_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T07:22:28",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core42_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core43_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:24:29",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core43_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core43_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:24:45",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core43_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core43_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T07:24:59",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core43_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core43_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T07:27:33",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core43_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core44_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:29:35",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core44_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core44_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:29:51",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core44_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core44_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T07:30:05",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core44_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core44_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T07:32:39",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core44_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core45_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:34:40",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core45_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core45_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:34:57",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core45_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core45_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T07:35:10",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core45_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core45_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-05T07:37:40",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core45_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core46_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:39:43",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core46_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core46_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:39:59",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core46_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core46_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T07:40:13",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core46_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core46_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T07:42:48",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core46_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core47_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:44:52",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core47_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core47_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:45:09",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core47_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core47_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T07:45:23",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core47_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core47_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T07:47:56",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core47_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core48_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:50:03",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core48_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core48_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:50:17",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core48_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core48_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T07:50:32",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core48_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core48_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T07:53:08",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core48_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core49_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T07:55:11",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core49_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core49_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T07:55:28",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core49_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core49_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.5,
+      "started": "2026-12-05T07:55:42",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core49_pair_llama",
+      "env": {}
+    },
+    {
+      "name": "core49_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% paired comparison (CPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.1,
+      "started": "2026-12-05T07:58:13",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core49_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      }
+    },
+    {
+      "name": "core50_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-05T08:00:19",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core50_launchcost",
+      "env": {}
+    },
+    {
+      "name": "core50_tilebench_llama",
+      "what": "tilebench Llama-3.2-1B M=2048 B=128",
+      "kind": "tilebench",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-05T08:00:36",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core50_tilebench_llama",
+      "env": {}
+    },
+    {
+      "name": "core50_pair_llama",
+      "what": "Llama 5% paired comparison (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.6,
+      "started": "2026-12-05T08:00:50",
+      "dir": "results\\night\\rtx-4080-super\\20261205-020207\\core50_pair_llama",
+      "env": {}
+    }
+  ],
+  "not_started": [],
+  "plan": "wpass",
+  "power_plan": "High performance"
+}

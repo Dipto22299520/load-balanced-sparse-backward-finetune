@@ -1,0 +1,28 @@
+W1205 02:47:09.780000 4084 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+Loading weights:   0%|          | 0/434 [00:00<?, ?it/s]Loading weights:  10%|█         | 44/434 [00:00<00:01, 348.74it/s]Loading weights:  18%|█▊        | 79/434 [00:00<00:02, 176.57it/s]Loading weights:  23%|██▎       | 101/434 [00:00<00:02, 121.27it/s]Loading weights:  27%|██▋       | 117/434 [00:00<00:02, 122.50it/s]Loading weights:  30%|███       | 132/434 [00:00<00:02, 121.60it/s]Loading weights:  34%|███▎      | 146/434 [00:01<00:02, 122.75it/s]Loading weights:  37%|███▋      | 160/434 [00:01<00:03, 88.02it/s] Loading weights:  42%|████▏     | 183/434 [00:01<00:02, 95.87it/s]Loading weights:  45%|████▌     | 196/434 [00:01<00:02, 92.28it/s]Loading weights:  48%|████▊     | 210/434 [00:01<00:02, 96.60it/s]Loading weights:  52%|█████▏    | 224/434 [00:01<00:02, 103.41it/s]Loading weights:  56%|█████▌    | 243/434 [00:02<00:01, 105.58it/s]Loading weights:  60%|█████▉    | 260/434 [00:02<00:01, 112.94it/s]Loading weights:  63%|██████▎   | 273/434 [00:02<00:01, 110.26it/s]Loading weights:  66%|██████▌   | 285/434 [00:02<00:01, 105.92it/s]Loading weights:  68%|██████▊   | 296/434 [00:02<00:01, 104.34it/s]Loading weights:  71%|███████   | 307/434 [00:02<00:01, 100.43it/s]Loading weights:  73%|███████▎  | 318/434 [00:02<00:01, 98.87it/s] Loading weights:  76%|███████▌  | 328/434 [00:02<00:01, 92.84it/s]Loading weights:  79%|███████▊  | 341/434 [00:03<00:01, 75.66it/s]Loading weights:  84%|████████▎ | 363/434 [00:03<00:00, 97.58it/s]Loading weights:  89%|████████▉ | 387/434 [00:03<00:00, 104.57it/s]Loading weights:  92%|█████████▏| 398/434 [00:03<00:00, 91.89it/s] Loading weights: 100%|██████████| 434/434 [00:03<00:00, 113.02it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=lora  model=Qwen/Qwen2.5-3B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 29,933,568 / 3,115,872,256 (0.96%)
+step time (median of 20): 235.9 ms | tokens/s: 4,341 | peak mem: 12.33 GiB
+GPU kernel time per step: 321.5 ms  (busy ~136%, gaps/launch overhead ~0%)
+   matmul             244.4 ms   76.0%
+   other               55.6 ms   17.3%
+   attention           15.1 ms    4.7%
+   optimizer            5.6 ms    1.7%
+   memcpy/memset        0.8 ms    0.3%
+top kernels:
+      71.93 ms  x219   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      62.35 ms  x639   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn
+      38.91 ms  x216   ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+      28.97 ms  x108   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      10.68 ms  x3     ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      10.65 ms  x108   cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_26_64x64x128_1x4
+       9.81 ms  x2466  _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_15CUDAFunctor_addIN3c108BFl
+       7.51 ms  x324   _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloa
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results\night\rtx-4080-super\20261205-020207\wpass_qwen3b\rtx-4080-super\20261205-023201\rep04\qwen2.5-3b\step_lora.json

@@ -1,0 +1,27 @@
+W1205 03:10:18.336000 13344 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]Loading weights:   6%|▌         | 9/146 [00:00<00:01, 81.42it/s]Loading weights:  15%|█▌        | 22/146 [00:00<00:01, 76.50it/s]Loading weights:  34%|███▎      | 49/146 [00:00<00:01, 74.98it/s]Loading weights:  43%|████▎     | 63/146 [00:00<00:01, 68.89it/s]Loading weights:  66%|██████▋   | 97/146 [00:01<00:00, 114.34it/s]Loading weights:  77%|███████▋  | 112/146 [00:01<00:00, 90.41it/s]Loading weights: 100%|██████████| 146/146 [00:01<00:00, 113.96it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=dx_only  model=meta-llama/Llama-3.2-1B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 0 / 1,235,814,400 (0.00%)
+step time (median of 20): 155.9 ms | tokens/s: 13,133 | peak mem: 8.08 GiB
+GPU kernel time per step: 152.5 ms  (busy ~98%, gaps/launch overhead ~2%)
+   matmul             100.6 ms   66.0%
+   other               43.0 ms   28.2%
+   attention            8.0 ms    5.2%
+   memcpy/memset        0.9 ms    0.6%
+top kernels:
+      38.37 ms  x195   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      30.96 ms  x99    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+      17.46 ms  x144   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      10.53 ms  x48    ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+       6.56 ms  x144   _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloa
+       6.21 ms  x3     _ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2120cunn_SoftMaxBackward
+       5.71 ms  x48    cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_28_64x128x64_1x4
+       4.71 ms  x3     _ZN2at6native43_GLOBAL__N__c5dc35cd_10_SoftMax_cu_0af7be2119cunn_SoftMaxForwardI
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+saved results\night\rtx-4080-super\20261205-020207\wpass_llama\rtx-4080-super\20261205-024831\rep05\llama-3.2-1b\step_dx_only.json

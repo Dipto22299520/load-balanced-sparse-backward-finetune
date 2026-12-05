@@ -1,0 +1,179 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "cpu_before": {
+    "name": "Intel(R) Core(TM) i7-14700K",
+    "logical_cores": 28,
+    "torch_threads": 20,
+    "load_pct": 5.7,
+    "power_plan": "High performance",
+    "performance_pct": 124.3,
+    "base_mhz": 3400.0
+  },
+  "cpu_after": {
+    "name": "Intel(R) Core(TM) i7-14700K",
+    "logical_cores": 28,
+    "torch_threads": 20,
+    "load_pct": 2.4,
+    "power_plan": "High performance",
+    "performance_pct": 117.3,
+    "base_mhz": 3400.0
+  },
+  "items": [
+    {
+      "name": "python",
+      "us": 11.25,
+      "min_us": 11.14,
+      "ops": 1,
+      "us_per_op": 11.251,
+      "calls": 2000,
+      "what": "pure Python, sum(range(1000)): the host's single-thread speed"
+    },
+    {
+      "name": "torch_cpu_op",
+      "us": 8.21,
+      "min_us": 8.15,
+      "ops": 1,
+      "us_per_op": 8.206,
+      "calls": 2000,
+      "what": "one PyTorch op on a CPU tensor (dispatcher, no CUDA)"
+    },
+    {
+      "name": "cuda_op",
+      "us": 5.87,
+      "min_us": 5.71,
+      "ops": 1,
+      "us_per_op": 5.871,
+      "calls": 2000,
+      "what": "one tiny CUDA kernel launched by PyTorch"
+    },
+    {
+      "name": "index_select",
+      "us": 19.06,
+      "min_us": 18.59,
+      "ops": 1,
+      "us_per_op": 19.059,
+      "calls": 2000,
+      "what": "one index_select (a sparse_dw gather)"
+    },
+    {
+      "name": "bmm",
+      "us": 30.88,
+      "min_us": 30.67,
+      "ops": 1,
+      "us_per_op": 30.876,
+      "calls": 2000,
+      "what": "one small cuBLAS bmm (a sparse_dw tile matmul)"
+    },
+    {
+      "name": "sync",
+      "us": 5.85,
+      "min_us": 5.82,
+      "ops": 1,
+      "us_per_op": 5.848,
+      "calls": 2000,
+      "what": "torch.cuda.synchronize() with nothing queued (round trip)"
+    },
+    {
+      "name": "fused_1w",
+      "us": 21.19,
+      "min_us": 15.74,
+      "ops": 1,
+      "us_per_op": 21.186,
+      "calls": 2000,
+      "what": "tile_dw_fused, one weight (one sparse_dw_fused launch; ~112 per backward)"
+    },
+    {
+      "name": "group_7",
+      "us": 107.42,
+      "min_us": 66.89,
+      "ops": 7,
+      "us_per_op": 15.346,
+      "calls": 2000,
+      "what": "TileGroup over 7 weights, check=False (one sparse_dw_layer launch)"
+    },
+    {
+      "name": "group_7_checked",
+      "us": 123.93,
+      "min_us": 122.28,
+      "ops": 7,
+      "us_per_op": 17.704,
+      "calls": 2000,
+      "what": "the same with check=True (inputs validated)"
+    },
+    {
+      "name": "group_112",
+      "us": 137.42,
+      "min_us": 133.79,
+      "ops": 112,
+      "us_per_op": 1.227,
+      "calls": 2000,
+      "what": "TileGroup over 112 weights, check=False (one sparse_dw_model launch)"
+    },
+    {
+      "name": "group_112_checked",
+      "us": 312.52,
+      "min_us": 311.02,
+      "ops": 112,
+      "us_per_op": 2.79,
+      "calls": 2000,
+      "what": "the same with check=True (inputs validated)"
+    },
+    {
+      "name": "set_grad_112",
+      "us": 198.18,
+      "min_us": 197.39,
+      "ops": 112,
+      "us_per_op": 1.769,
+      "calls": 2000,
+      "what": "split a launch's output and set 112 .grad (DeferredWPass.flush)"
+    },
+    {
+      "name": "scatter_112",
+      "us": 27.51,
+      "min_us": 26.89,
+      "ops": 112,
+      "us_per_op": 0.246,
+      "calls": 2000,
+      "what": "TileGroup.scatter: the write-back of 112 weights in one launch (--writeback grouped)"
+    },
+    {
+      "name": "writeback_loop_112",
+      "us": 4267.0,
+      "min_us": 4211.0,
+      "ops": 112,
+      "us_per_op": 38.098,
+      "calls": 200,
+      "what": "the write-back as one indexed copy per weight, 112 weights (--writeback loop)"
+    },
+    {
+      "name": "adamw_112",
+      "us": 316.03,
+      "min_us": 244.43,
+      "ops": 112,
+      "us_per_op": 2.822,
+      "calls": 2000,
+      "what": "fused AdamW step over 112 tile tensors (TileAdamW's step)"
+    },
+    {
+      "name": "adamw_1",
+      "us": 88.28,
+      "min_us": 41.41,
+      "ops": 1,
+      "us_per_op": 88.277,
+      "calls": 2000,
+      "what": "fused AdamW step over the same tiles as one tensor"
+    }
+  ],
+  "triton": true,
+  "versions": {
+    "python": "3.12.10",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "cudnn": 91002,
+    "cublas": "12.8.4",
+    "transformers": "5.24.1",
+    "peft": "0.22.0",
+    "triton": "3.6.0"
+  },
+  "timestamp": "2026-12-05T03:50:29"
+}

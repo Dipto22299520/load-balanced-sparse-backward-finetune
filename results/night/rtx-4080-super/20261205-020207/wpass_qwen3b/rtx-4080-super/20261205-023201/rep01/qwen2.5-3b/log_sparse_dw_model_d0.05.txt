@@ -1,0 +1,39 @@
+W1205 02:34:45.761000 13712 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+Loading weights:   0%|          | 0/434 [00:00<?, ?it/s]Loading weights:   8%|▊         | 35/434 [00:00<00:01, 314.86it/s]Loading weights:  15%|█▌        | 67/434 [00:00<00:02, 133.08it/s]Loading weights:  20%|█▉        | 86/434 [00:00<00:03, 106.50it/s]Loading weights:  25%|██▍       | 107/434 [00:00<00:02, 125.10it/s]Loading weights:  28%|██▊       | 123/434 [00:00<00:02, 117.74it/s]Loading weights:  32%|███▏      | 137/434 [00:01<00:02, 108.77it/s]Loading weights:  35%|███▍      | 150/434 [00:01<00:02, 107.09it/s]Loading weights:  37%|███▋      | 162/434 [00:01<00:03, 76.06it/s] Loading weights:  45%|████▌     | 196/434 [00:01<00:02, 106.41it/s]Loading weights:  49%|████▉     | 213/434 [00:01<00:02, 98.98it/s] Loading weights:  55%|█████▌    | 239/434 [00:02<00:01, 122.10it/s]Loading weights:  58%|█████▊    | 253/434 [00:02<00:01, 98.91it/s] Loading weights:  62%|██████▏   | 268/434 [00:02<00:01, 86.15it/s]Loading weights:  67%|██████▋   | 292/434 [00:02<00:01, 107.96it/s]Loading weights:  70%|███████   | 305/434 [00:02<00:01, 110.33it/s]Loading weights:  73%|███████▎  | 318/434 [00:03<00:01, 72.09it/s] Loading weights:  80%|███████▉  | 347/434 [00:03<00:00, 104.99it/s]Loading weights:  84%|████████▍ | 365/434 [00:03<00:00, 110.15it/s]Loading weights:  88%|████████▊ | 380/434 [00:03<00:00, 115.52it/s]Loading weights:  91%|█████████ | 394/434 [00:03<00:00, 78.87it/s] Loading weights: 100%|██████████| 434/434 [00:03<00:00, 110.78it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=sparse_dw_model_d0.05  model=Qwen/Qwen2.5-3B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 139,788,288 / 3,085,938,688 (4.53%)
+params actually trained (unmasked): 139,788,288 (4.53%)
+step time (median of 20): 201.3 ms | tokens/s: 5,088 | peak mem: 12.94 GiB
+GPU kernel time per step: 194.0 ms  (busy ~96%, gaps/launch overhead ~4%)
+   matmul             138.0 ms   71.1%
+   other               38.6 ms   19.9%
+   attention            9.5 ms    4.9%
+   optimizer            7.2 ms    3.7%
+   memcpy/memset        0.7 ms    0.3%
+top kernels:
+      42.62 ms  x219   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+      39.41 ms  x639   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn
+      23.14 ms  x216   ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn
+      18.34 ms  x108   _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+       7.58 ms  x324   _ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIN3c108BFloa
+       7.23 ms  x24    _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+       6.78 ms  x108   cudnn_generated_fort_native_sdpa_sm80_flash_bprop_wmma_f16_knob_26_64x64x128_1x4
+       6.06 ms  x3     ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.05, SMs=80):
+   weight     shape            tiles  active  active/SMs
+   q_proj     2048x2048          256      13        0.16
+   k_proj     256x2048            32       2        0.03
+   v_proj     256x2048            32       2        0.03
+   o_proj     2048x2048          256      13        0.16
+   gate_proj  11008x2048        1376      69        0.86
+   up_proj    11008x2048        1376      69        0.86
+   down_proj  2048x11008        1376      69        0.86
+
+saved results\night\rtx-4080-super\20261205-020207\wpass_qwen3b\rtx-4080-super\20261205-023201\rep01\qwen2.5-3b\step_sparse_dw_model_d0.05.json
