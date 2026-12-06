@@ -51,6 +51,80 @@ def keep_awake():
         return False
 
 
+def _k32():
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.GetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t),
+                                         ctypes.POINTER(ctypes.c_size_t)]
+    k.SetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.c_size_t]
+    k.GetSystemCpuSetInformation.argtypes = [ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG),
+                                             wintypes.HANDLE, wintypes.ULONG]
+    return ctypes, wintypes, k
+
+
+def performance_cores():
+    """Windows on a hybrid CPU (Intel 12th gen and later: performance + efficiency cores): the logical
+    processors of the fastest core type (highest EfficiencyClass in GetSystemCpuSetInformation),
+    processor group 0. None elsewhere, or when every core is of one type."""
+    if os.name != "nt":
+        return None
+    try:
+        ctypes, wintypes, k = _k32()
+        n = wintypes.ULONG(0)
+        k.GetSystemCpuSetInformation(None, 0, ctypes.byref(n), None, 0)
+        buf = (ctypes.c_ubyte * n.value)()
+        if not n.value or not k.GetSystemCpuSetInformation(buf, n, ctypes.byref(n), None, 0):
+            return None
+        raw, off, cpus = bytes(buf), 0, []
+        while off + 20 <= n.value:                # SYSTEM_CPU_SET_INFORMATION, one entry per logical processor
+            size = int.from_bytes(raw[off:off + 4], "little")
+            if size == 0:
+                break
+            if int.from_bytes(raw[off + 4:off + 8], "little") == 0:          # CpuSetInformation
+                group = int.from_bytes(raw[off + 12:off + 14], "little")
+                cpus.append((group, raw[off + 14], raw[off + 18]))           # group, logical index, efficiency class
+            off += size
+        classes = {e for g, _, e in cpus if g == 0}
+        if len(classes) < 2:
+            return None
+        return sorted(lp for g, lp, e in cpus if g == 0 and e == max(classes))
+    except Exception:
+        return None
+
+
+def process_affinity():
+    """The logical processors this process may run on (Windows, group 0), or None."""
+    if os.name != "nt":
+        return None
+    try:
+        ctypes, _, k = _k32()
+        proc, system = ctypes.c_size_t(), ctypes.c_size_t()
+        if not k.GetProcessAffinityMask(k.GetCurrentProcess(), ctypes.byref(proc), ctypes.byref(system)):
+            return None
+        return [i for i in range(64) if proc.value >> i & 1]
+    except Exception:
+        return None
+
+
+def set_affinity(cpus=None):
+    """Restrict this process to `cpus` (logical processors, group 0); None = every processor. Processes
+    it starts afterwards inherit the mask. Windows only; returns True when the mask was set."""
+    if os.name != "nt":
+        return False
+    try:
+        ctypes, _, k = _k32()
+        h = k.GetCurrentProcess()
+        proc, system = ctypes.c_size_t(), ctypes.c_size_t()
+        if not k.GetProcessAffinityMask(h, ctypes.byref(proc), ctypes.byref(system)):
+            return False
+        mask = system.value if not cpus else sum(1 << c for c in cpus) & system.value
+        return bool(mask) and bool(k.SetProcessAffinityMask(h, mask))
+    except Exception:
+        return False
+
+
 def gpu_name():
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],

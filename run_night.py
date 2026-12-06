@@ -9,14 +9,21 @@ run_night.py - an unattended night of measurements (default: no new job starts a
   python run_night.py --plan fused --hours 3     # the fused tile kernel study (~2.2 h + core rounds)
   python run_night.py --plan grouped --hours 3   # the deferred W pass, grouped launches (~1.7 h + core rounds)
   python run_night.py --plan wpass --hours 6     # sparse_dw_model as the default path, host CPU cost (~2.3 h + core)
+  python run_night.py --plan pinned --hours 6    # the CPU-sensitive comparisons on the performance cores (~1.2 h + core)
 
 Jobs run one after another in priority order, each as its own process. A job that fails is logged
 and the night goes on. After the main plan, "core" rounds (a tilebench and the paired 5% comparison
 on Llama-3.2-1B) repeat until the time budget is used up, which gives a drift / noise series.
 While it runs, Windows is kept awake. nvidia-smi logs clocks, temperature, power and utilization
-every 30 s (gpu_log.csv) and the compute processes on the GPU every 60 s (gpu_apps.csv), and on
-Windows typeperf logs the CPU's load and clock (cpu_log.csv) every 30 s, with the power plan noted at
-the start, to explain noisy runs: the grouped run's CPU-bound jobs slowed down while the GPU did not. Ctrl+C stops it cleanly: everything finished so far is kept and summarized.
+every 5 s (gpu_log.csv) and the compute processes on the GPU every 60 s (gpu_apps.csv), and on
+Windows typeperf logs the CPU's load and clock (cpu_log.csv) every 10 s, with the power plan noted at
+the start, to explain noisy runs. The summary shows both per job.
+
+On a hybrid CPU (Windows, Intel 12th gen and later) every job is pinned to the performance cores
+(--pin auto, the default; jobs inherit the driver's affinity). The 6 h wpass run on an i7-14700K showed
+why: Windows moved the jobs onto the efficiency cores for much of the night, CPU-bound steps (Qwen-1.5B
+at batch 1) slowed down by ~25%, and the GPU, starved, lowered its clocks. Jobs marked unpinned run on
+every core, as controls. Ctrl+C stops it cleanly: everything finished so far is kept and summarized.
 
 Output: results/night/<gpu>/<timestamp>/
   night_summary.md   read this first: every job's exit code and summary, the core series, GPU log
@@ -42,7 +49,7 @@ from datetime import datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import run_phase0 as rp  # noqa: E402  (slug, Runner)
-from run_overnight import gpu_name, keep_awake  # noqa: E402
+from run_overnight import gpu_name, keep_awake, performance_cores, set_affinity  # noqa: E402
 
 PY = sys.executable
 PROFILE = os.path.join(HERE, "profile_step.py")
@@ -68,9 +75,10 @@ SPILL_OK = {"LBSB_SPILL_MARGIN": "1.0"}
 
 
 class Job:
-    def __init__(self, name, args, minutes, kind, env=None, core=False, what=""):
+    def __init__(self, name, args, minutes, kind, env=None, core=False, what="", pin=True):
         self.name, self.args, self.minutes, self.kind = name, args, minutes, kind
         self.env, self.core, self.what = env or {}, core, what
+        self.pin = pin                        # False: run on every core even when the night is pinned
 
 
 def tilebench(name, model, tokens, block=128, densities=WIDE, minutes=2, core=False):
@@ -80,13 +88,13 @@ def tilebench(name, model, tokens, block=128, densities=WIDE, minutes=2, core=Fa
                what=f"tilebench {model.split('/')[-1]} M={tokens} B={block}")
 
 
-def launchcost(name, core=False, what="launch cost: CPU time per call of a step's small operations"):
-    return Job(name, [PY, PROFILE, "launchcost"], 2, "launchcost", core=core, what=what)
+def launchcost(name, core=False, what="launch cost: CPU time per call of a step's small operations", pin=True):
+    return Job(name, [PY, PROFILE, "launchcost"], 1, "launchcost", core=core, what=what, pin=pin)
 
 
-def sparse(name, model, batch, repeats, minutes, extra=(), env=None, core=False, what=""):
+def sparse(name, model, batch, repeats, minutes, extra=(), env=None, core=False, what="", pin=True):
     return Job(name, [PY, SPARSE, "--models", model, "--batch", str(batch), "--repeats", str(repeats), *extra],
-               minutes, "sparse", env=env, core=core, what=what)
+               minutes, "sparse", env=env, core=core, what=what, pin=pin)
 
 
 def plan(smoke, which="night"):
@@ -97,6 +105,8 @@ def plan(smoke, which="night"):
         return plan_grouped(smoke)
     if which == "wpass":
         return plan_wpass(smoke)
+    if which == "pinned":
+        return plan_pinned(smoke)
     if smoke:
         main = [Job("selftest", [PY, SELFTEST], 1, "selftest", what="self-test"),
                 tilebench("tilebench_tiny", "tiny", 128, 64, ["0.1", "0.25"], minutes=1),
@@ -319,10 +329,78 @@ def plan_wpass(smoke):
     return main, core
 
 
+def plan_pinned(smoke):
+    """The CPU-sensitive comparisons of the wpass run again, pinned to the performance cores, with
+    unpinned controls. The 6 h wpass run (i7-14700K) found Windows moving the jobs onto the efficiency
+    cores: Qwen-1.5B batch 1 went from 102.5 to ~126 ms per step for dx_only, the GPU dropping to ~2000
+    MHz for lack of work, which made the writeback A/B and the batch-1 jobs unreadable. Every core
+    round runs launchcost and a Qwen batch-1 pair both pinned and unpinned (alternating which goes
+    first), plus a Llama pair, so the summary compares the two over the whole night."""
+    q_pair = ["--densities", "0.05", "--arms", "dx_only", "lora", "sparse_dw_fused", "sparse_dw_model"]
+    if smoke:
+        tiny = ["--steps", "2", "--warmup", "1", "--densities", "0.25", "--arms", "dx_only", "sparse_dw_fused",
+                "sparse_dw_model"]
+        main = [Job("selftest", [PY, SELFTEST], 2, "selftest", what="self-test"),
+                launchcost("launchcost_start", what="launch cost, pinned"),
+                launchcost("launchcost_start_unpinned", what="launch cost, unpinned", pin=False),
+                sparse("pin_tiny", "tiny", 2, 1, 1, tiny, what="tiny, pinned"),
+                sparse("unpinned_tiny", "tiny", 2, 1, 1, tiny, what="tiny, unpinned", pin=False)]
+
+        def core(i):
+            return [launchcost(f"core{i:02d}_launchcost", core=True),
+                    launchcost(f"core{i:02d}_launchcost_unpinned", core=True, pin=False),
+                    sparse(f"core{i:02d}_pair", "tiny", 2, 1, 1, tiny, core=True, what="tiny pair, pinned"),
+                    sparse(f"core{i:02d}_pair_unpinned", "tiny", 2, 1, 1, tiny, core=True, pin=False,
+                           what="tiny pair, unpinned")]
+        return main, core
+
+    dens3 = ["--densities", "0.01", "0.05", "0.1"]
+    main = [
+        Job("selftest", [PY, SELFTEST], 1, "selftest", what="self-test"),
+        launchcost("launchcost_start", what="launch cost, pinned to the performance cores"),
+        launchcost("launchcost_start_unpinned", what="launch cost, unpinned (Windows picks the cores)", pin=False),
+        sparse("pin_qwen_b1", QWEN, 1, 5, 19, [*dens3, "--arms", "dx_only", "lora", "sparse_dw_fused",
+                                                "sparse_dw_layer", "sparse_dw_model"], env=SPILL_OK,
+               what="Qwen-1.5B batch 1 (CPU-bound), pinned, 5 repeats"),
+        sparse("pin_qwen_b1_loop", QWEN, 1, 5, 6, ["--densities", "0.05", "0.1", "--writeback", "loop", "--arms",
+                                                    "dx_only", "sparse_dw_model"], env=SPILL_OK,
+               what="Qwen-1.5B batch 1 with the per-weight write-back, pinned: compare sparse_dw_model / dx_only "
+                    "with pin_qwen_b1"),
+        sparse("pin_llama_b1", LLAMA, 1, 4, 11, [*dens3, "--arms", "dx_only", "lora", "sparse_dw_fused",
+                                                  "sparse_dw_layer", "sparse_dw_model"],
+               what="Llama batch 1, pinned, 4 repeats (unreadable in the wpass run)"),
+        sparse("pin_llama", LLAMA, 2, 5, 14, [*dens3, "--arms", "dx_only", "lora", "sparse_dw_fused", "sparse_dw_model"],
+               what="Llama batch 2, pinned, 5 repeats: sparse_dw_model against sparse_dw_fused again"),
+        sparse("pin_llama_loop", LLAMA, 2, 5, 7, ["--densities", "0.01", "0.05", "0.2", "--writeback", "loop", "--arms",
+                                                   "dx_only", "sparse_dw_model"],
+               what="Llama batch 2 with the per-weight write-back, pinned: compare with pin_llama"),
+        launchcost("launchcost_mid", what="launch cost halfway, pinned"),
+        sparse("unpinned_qwen_b1", QWEN, 1, 4, 9, ["--densities", "0.05", "0.1", "--arms", "dx_only", "lora",
+                                                    "sparse_dw_fused", "sparse_dw_model"], env=SPILL_OK, pin=False,
+               what="Qwen-1.5B batch 1 unpinned (control for pin_qwen_b1)"),
+        launchcost("launchcost_end", what="launch cost after the main plan, pinned"),
+        launchcost("launchcost_end_unpinned", what="launch cost after the main plan, unpinned", pin=False),
+    ]
+
+    def core(i):
+        pinned = [launchcost(f"core{i:02d}_launchcost", core=True),
+                  sparse(f"core{i:02d}_pair_qwen_b1", QWEN, 1, 2, 3, q_pair, env=SPILL_OK, core=True,
+                         what="Qwen-1.5B batch 1 5% pair, pinned")]
+        free = [launchcost(f"core{i:02d}_launchcost_unpinned", core=True, pin=False),
+                sparse(f"core{i:02d}_pair_qwen_b1_unpinned", QWEN, 1, 2, 3, q_pair, env=SPILL_OK, core=True,
+                       pin=False, what="Qwen-1.5B batch 1 5% pair, unpinned")]
+        return (pinned + free if i % 2 else free + pinned) + [
+            sparse(f"core{i:02d}_pair_llama", LLAMA, 2, 2, 2, ["--densities", "0.05", "--arms", "dx_only",
+                                                                "sparse_dw_fused", "sparse_dw_model"], core=True,
+                   what="Llama 5% pair, pinned (GPU-bound drift check)")]
+    return main, core
+
+
 # ------------------------------------------------------------------------------------------------
 # GPU monitor
 # ------------------------------------------------------------------------------------------------
 
+GPU_EVERY, CPU_EVERY = 5, 10          # seconds between samples
 GPU_FIELDS = ["timestamp", "clocks.sm", "clocks.mem", "temperature.gpu", "power.draw", "utilization.gpu",
               "memory.used", "clocks_event_reasons.active"]
 
@@ -342,7 +420,7 @@ def start_gpu_monitor(root):
         if not ok:
             fields.remove(f)
     procs = []
-    for name, args in (("gpu_log.csv", [f"--query-gpu={','.join(fields)}", "-l", "30"]),
+    for name, args in (("gpu_log.csv", [f"--query-gpu={','.join(fields)}", "-l", str(GPU_EVERY)]),
                        ("gpu_apps.csv", ["--query-compute-apps=timestamp,pid,process_name,used_memory", "-l", "60"])):
         fh = open(os.path.join(root, name), "w")
         procs.append((subprocess.Popen([exe, *args, "--format=csv"], stdout=fh, stderr=subprocess.DEVNULL), fh))
@@ -379,12 +457,12 @@ def power_plan():
 
 
 def start_cpu_monitor(root):
-    """typeperf (Windows) logs the CPU counters every 30 s to cpu_log.csv. Elsewhere: nothing."""
+    """typeperf (Windows) logs the CPU counters every CPU_EVERY s to cpu_log.csv. Elsewhere: nothing."""
     exe = shutil.which("typeperf") if platform.system() == "Windows" else None
     if not exe:
         return []
     try:
-        p = subprocess.Popen([exe, *CPU_COUNTERS, "-si", "30", "-o", os.path.join(root, "cpu_log.csv"), "-f", "CSV",
+        p = subprocess.Popen([exe, *CPU_COUNTERS, "-si", str(CPU_EVERY), "-o", os.path.join(root, "cpu_log.csv"), "-f", "CSV",
                               "-y"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         return []
@@ -422,7 +500,7 @@ def cpu_section(root, log):
     names, samples = read_cpu_log(root)
     if not samples:
         return L + ["no CPU log (typeperf, Windows only)", ""]
-    L += [f"{len(samples)} samples, every 30 s. % Processor Performance = actual clock / base clock x 100 "
+    L += [f"{len(samples)} samples, every {CPU_EVERY} s. % Processor Performance = actual clock / base clock x 100 "
           "(below ~100: the CPU runs below its base clock).", "",
           "| counter | min | median | max |", "|---|---:|---:|---:|"]
     for n in names:
@@ -444,7 +522,7 @@ def cpu_section(root, log):
     return L + [""]
 
 
-def gpu_section(root):
+def gpu_section(root, log=None):
     L = ["## GPU over the night", ""]
     path = os.path.join(root, "gpu_log.csv")
     rows = []
@@ -455,7 +533,8 @@ def gpu_section(root):
         return L + ["no nvidia-smi log", ""]
     head = [h.strip() for h in rows[0]]
     num = lambda s: float(re.sub(r"[^0-9.]", "", s)) if re.search(r"[0-9]", s) else None  # noqa: E731
-    L += [f"{len(rows) - 1} samples, every 30 s", "", "| field | min | median | max |", "|---|---:|---:|---:|"]
+    L += [f"{len(rows) - 1} samples, every {GPU_EVERY} s (30 s before the pinned plan)", "",
+          "| field | min | median | max |", "|---|---:|---:|---:|"]
     for j, h in enumerate(head):
         if h == "timestamp" or "reasons" in h:
             continue
@@ -470,6 +549,7 @@ def gpu_section(root):
                 reasons[r[rj].strip()] = reasons.get(r[rj].strip(), 0) + 1
         L += ["", "clock event reasons (bitmask, count of samples): "
               + ", ".join(f"{k} x{v}" for k, v in sorted(reasons.items()))]
+    L += gpu_per_job(head, rows, log)
     apps = os.path.join(root, "gpu_apps.csv")
     if os.path.exists(apps):
         names = {}
@@ -526,13 +606,57 @@ def tilebench_table(jd):
     return "\n".join(L) if L else "no tilebench result"
 
 
+def gpu_per_job(head, rows, log):
+    """Median SM clock and power while the GPU was busy (utilization >= 50%), per job; core rounds pooled
+    by job type. idle = share of those samples whose clock event reason has the GPU-idle bit: the driver
+    lowered the clock because the GPU kept running out of work (a CPU-bound step)."""
+    if not log or not log.get("jobs"):
+        return []
+    col = lambda *names: next((j for j, h in enumerate(head) if any(h.startswith(n) for n in names)), None)  # noqa: E731
+    ti, si, ui, pi, ri = (col("timestamp"), col("clocks.current.sm", "clocks.sm"), col("utilization.gpu"),
+                          col("power.draw"), col("clocks_event_reasons", "clocks_throttle_reasons"))
+    if None in (ti, si, ui):
+        return []
+    num = lambda v: float(re.sub(r"[^0-9.]", "", v)) if re.search(r"[0-9]", v) else None  # noqa: E731
+    samples = []
+    for r in rows[1:]:
+        try:
+            t = datetime.strptime(r[ti].strip(), "%Y/%m/%d %H:%M:%S.%f")
+        except (ValueError, IndexError):
+            continue
+        u, sm = num(r[ui]), num(r[si])
+        if u is None or sm is None or u < 50:
+            continue
+        w = num(r[pi]) if pi is not None else None
+        idle = ri is not None and len(r) > ri and r[ri].strip().startswith("0x") and int(r[ri].strip(), 16) & 1
+        samples.append((t.timestamp(), sm, w, bool(idle)))
+    groups = {}
+    for e in log["jobs"]:
+        if e["kind"] not in ("sparse", "tilebench"):
+            continue
+        t0 = datetime.fromisoformat(e["started"]).timestamp()
+        xs = [x for x in samples if t0 <= x[0] <= t0 + 60 * e["minutes"]]
+        groups.setdefault(re.sub(r"^core\d+_", "core: ", e["name"]), []).extend(xs)
+    L = ["", "GPU while busy (utilization >= 50%), per job (core rounds pooled). idle = samples where the "
+         "driver lowered the clock because the GPU ran out of work.", "",
+         "| job | samples | SM MHz | W | idle |", "|---|---:|---:|---:|---:|"]
+    for name, xs in groups.items():
+        if xs:
+            ws = [x[2] for x in xs if x[2] is not None]
+            L.append(f"| {name} | {len(xs)} | {statistics.median(x[1] for x in xs):.0f} | "
+                     f"{statistics.median(ws):.0f} | {100 * sum(x[3] for x in xs) / len(xs):.0f}% |"
+                     if ws else f"| {name} | {len(xs)} | {statistics.median(x[1] for x in xs):.0f} | n/a | n/a |")
+    return L
+
+
 def launchcost_table(jd):
     found = sorted(glob.glob(os.path.join(jd, "launchcost*.json")))
     if not found:
         return "no launchcost.json"
     d = json.load(open(found[-1]))
     c = d.get("cpu_before", {})
-    L = [f"{c.get('name', '?')} | power plan {c.get('power_plan', 'n/a')} | load {c.get('load_pct', 'n/a')}% | "
+    L = [f"{c.get('name', '?')} | affinity {c.get('affinity', 'n/a')} | power plan {c.get('power_plan', 'n/a')} | "
+         f"load {c.get('load_pct', 'n/a')}% | "
          f"performance {c.get('performance_pct', 'n/a')}% | GPU {d.get('gpu')}", "",
          "| item | us per call | us per op | what |", "|---|---:|---:|---|"]
     for x in d["items"]:
@@ -568,15 +692,16 @@ def core_series(entries):
         if not m:
             continue
         r = rounds.setdefault(int(m.group(1)), {"time": e["started"][11:16]})
+        tag = "unpinned " if "unpinned" in e["name"] else ""
         if e["kind"] == "launchcost":
             for p in glob.glob(os.path.join(e["dir"], "launchcost*.json")):
                 d = json.load(open(p))
                 it = {x["name"]: x["us"] for x in d["items"]}
                 for k in ("python", "cuda_op", "group_112", "scatter_112", "writeback_loop_112"):
                     if k in it:
-                        r[f"{k} us"] = it[k]
+                        r[f"{tag}{k} us"] = it[k]
                 if d.get("cpu_before", {}).get("performance_pct") is not None:
-                    r["CPU perf %"] = d["cpu_before"]["performance_pct"]
+                    r[f"{tag}CPU perf %"] = d["cpu_before"]["performance_pct"]
         elif e["kind"] == "tilebench":
             for p in glob.glob(os.path.join(e["dir"], "tilebench_*.json")):
                 x = next((x for x in json.load(open(p))["rows"] if abs(x["density"] - 0.05) < 1e-9
@@ -593,8 +718,8 @@ def core_series(entries):
                 s = json.load(open(p))
                 for mname, mod in s.get("models", {}).items():
                     # Llama (and the tiny model) keep the plain column names; other models get a prefix
-                    pre = "" if "llama" in mname.lower() or mname == "tiny" else \
-                        f"{mname.split('/')[-1]} b{mod.get('batch', '?')} "
+                    pre = tag + ("" if "llama" in mname.lower() or mname == "tiny" else
+                                 f"{mname.split('/')[-1]} b{mod.get('batch', '?')} ")
                     rat = mod.get("ratios", {}).get("0.05", {})
                     for k in ("sparse_dw / masked", "sparse_dw / dx_only", "sparse_dw / lora",
                               "sparse_dw_fused / dx_only", "sparse_dw_fused / lora", "sparse_dw_layer / lora",
@@ -623,8 +748,20 @@ def core_series(entries):
     L.append("| **mean ± std** | | " + " | ".join(
         (lambda v, k: f"{statistics.mean(v):.{nd(k)}f} ± {statistics.stdev(v):.{nd(k)}f}" if len(v) > 1 else "n/a")(
             [r[k] for r in rounds.values() if k in r], k) for k in keys) + " |")
-    return L + ["", "eff = ideal / measured tile dW time (tilebench). Ratios are means of each round's 2 repeats. "
-                "us = launchcost's CPU time per call (lower is a faster host).", ""]
+    L += ["", "eff = ideal / measured tile dW time (tilebench). Ratios are means of each round's 2 repeats. "
+          "us = launchcost's CPU time per call (lower is a faster host).", ""]
+    both = [k for k in keys if "unpinned " + k in keys]
+    if both:
+        L += ["### Pinned to the performance cores vs unpinned (core rounds)", "",
+              "| measure | pinned | unpinned | unpinned / pinned |", "|---|---:|---:|---:|"]
+        for k in both:
+            a = [r[k] for r in rounds.values() if k in r]
+            b = [r["unpinned " + k] for r in rounds.values() if "unpinned " + k in r]
+            f = lambda v: f"{statistics.mean(v):.{nd(k)}f} ± {statistics.stdev(v):.{nd(k)}f}" \
+                if len(v) > 1 else f"{v[0]:.{nd(k)}f}"  # noqa: E731
+            L.append(f"| {k} | {f(a)} | {f(b)} | {statistics.mean(b) / statistics.mean(a):.3f} |")
+        L.append("")
+    return L
 
 
 def write_summary(root, log, hours, t0, stopped):
@@ -632,18 +769,22 @@ def write_summary(root, log, hours, t0, stopped):
          f"- GPU: **{log['gpu']}** | started {log['started']} | ran {(time.time() - t0) / 3600:.1f} h "
          f"of a {hours} h budget" + (f" | **{stopped}**" if stopped else ""),
          f"- jobs: {len(log['jobs'])} run, {sum(e['exit'] != 0 for e in log['jobs'])} with a non-zero exit"
-         + (f"; not started: {', '.join(log['not_started'])}" if log.get("not_started") else ""), "",
+         + (f"; not started: {', '.join(log['not_started'])}" if log.get("not_started") else ""),
+         "- CPU pinning: " + (f"performance cores {log['pin']} (jobs marked unpinned run on every core)"
+                              if log.get("pin") else "off"), "",
          "| job | what | exit | minutes |", "|---|---|---:|---:|"]
     for e in log["jobs"]:
         if not e["core"]:
-            L.append(f"| {e['name']} | {e['what']} | {e['exit']} | {e['minutes']} |")
+            mark = "" if e.get("pinned", True) or not log.get("pin") or "unpinned" in e["what"] else " (unpinned)"
+            L.append(f"| {e['name']} | {e['what']}{mark} "
+                     f"| {e['exit']} | {e['minutes']} |")
     n_core = sum(e["core"] for e in log["jobs"])
     if n_core:
         L.append(f"| core rounds | {n_core} jobs | {sum(e['exit'] != 0 for e in log['jobs'] if e['core'])} failed "
                  f"| {sum(e['minutes'] for e in log['jobs'] if e['core']):.0f} |")
     L.append("")
     L += core_series(log["jobs"])
-    L += gpu_section(root)
+    L += gpu_section(root, log)
     L += cpu_section(root, log)
     for e in log["jobs"]:
         if e["core"]:
@@ -667,15 +808,18 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print the plan and estimated times only")
     ap.add_argument("--smoke", action="store_true", help="tiny model, a couple of minutes: checks the driver")
     ap.add_argument("--no-core", action="store_true", help="stop after the main plan")
-    ap.add_argument("--plan", default="night", choices=["night", "fused", "grouped", "wpass"],
+    ap.add_argument("--plan", default="night", choices=["night", "fused", "grouped", "wpass", "pinned"],
                     help="night: the full study (default). fused: the fused tile kernel. grouped: the deferred "
                          "W pass with grouped launches. wpass: sparse_dw_model as the default path, and the "
-                         "host's CPU cost. fused, grouped and wpass need Triton")
+                         "host's CPU cost. pinned: the CPU-sensitive comparisons on the performance cores, with "
+                         "unpinned controls. All but night need Triton")
+    ap.add_argument("--pin", default="auto", choices=["auto", "off"],
+                    help="auto: on a hybrid CPU (Windows), pin every job to the performance cores (default)")
     ap.add_argument("--out", default=os.path.join("results", "night"))
     args = ap.parse_args()
     hours = args.hours if args.hours is not None else (0.02 if args.smoke else 7.0)
     main_jobs, core = plan(args.smoke, args.plan)
-    if args.plan in ("fused", "grouped", "wpass") and not args.dry_run:
+    if args.plan in ("fused", "grouped", "wpass", "pinned") and not args.dry_run:
         import tile_kernels
         ok, why = tile_kernels.available(group=args.plan != "fused")
         if not ok:
@@ -698,14 +842,21 @@ def main():
     run = rp.Runner()
     run.set_log(os.path.join(root, "night.log"))
     awake = keep_awake()
+    pcores = performance_cores() if args.pin == "auto" else None
+    pinned = bool(pcores) and set_affinity(pcores)
     mon = start_gpu_monitor(root)
     cmon = start_cpu_monitor(root)
     t0, deadline = time.time(), time.time() + hours * 3600
     log = {"started": datetime.now().isoformat(timespec="seconds"), "gpu": gname, "hours": hours, "jobs": [],
-           "not_started": [], "plan": args.plan, "power_plan": power_plan()}
+           "not_started": [], "plan": args.plan, "power_plan": power_plan(),
+           "pin": (f"{pcores[0]}-{pcores[-1]} ({len(pcores)} logical processors)" if pinned else None)}
     run.note(f"night run on {gname} -> {root} | budget {hours} h | keep-awake {'on' if awake else 'n/a'} | "
              f"GPU monitor {'on' if mon else 'off (no nvidia-smi)'} | CPU monitor {'on' if cmon else 'off'} | "
-             f"power plan {log['power_plan'] or 'n/a'}")
+             f"power plan {log['power_plan'] or 'n/a'} | pinned to {log['pin'] or 'nothing'}")
+    if args.pin == "auto" and not pinned:
+        run.note("no hybrid CPU found (or not Windows): jobs run on every core"
+                 + ("; the pinned plan's unpinned controls are then the same as its pinned jobs"
+                    if args.plan == "pinned" else ""))
     if log["power_plan"] and not re.search(r"high|ultimate|performance", log["power_plan"], re.I):
         run.note(f"NOTE: the power plan is '{log['power_plan']}'. CPU-bound jobs are sensitive to it; "
                  "High performance gives steadier numbers (powercfg /setactive SCHEME_MIN).")
@@ -721,6 +872,9 @@ def main():
         saved = {k: os.environ.get(k) for k in job.env}
         os.environ.update(job.env)
         started, s = datetime.now().isoformat(timespec="seconds"), time.time()
+        unpin = pinned and not job.pin
+        if unpin:
+            set_affinity(None)                # a control: this job (it inherits the mask) runs on every core
         try:
             rc = run(cmd)
         except KeyboardInterrupt:
@@ -729,6 +883,8 @@ def main():
             run.write(f"\nthe driver hit {type(ex).__name__}: {ex} while running {job.name}; going on\n")
             rc = -1
         finally:
+            if unpin:
+                set_affinity(pcores)
             for k, v in saved.items():
                 if v is None:
                     os.environ.pop(k, None)
@@ -736,7 +892,7 @@ def main():
                     os.environ[k] = v
         log["jobs"].append({"name": job.name, "what": job.what, "kind": job.kind, "core": job.core, "exit": rc,
                             "minutes": round((time.time() - s) / 60, 1), "started": started, "dir": jd,
-                            "env": job.env})
+                            "env": job.env, "pinned": pinned and job.pin})
         fails_in_a_row = fails_in_a_row + 1 if rc != 0 else 0
         write_summary(root, log, hours, t0, None)
 

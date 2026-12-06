@@ -1312,6 +1312,21 @@ def cpu_info():
         info["load_pct"] = psutil.cpu_percent(interval=0.5)
     except Exception:                                           # noqa: BLE001
         pass
+    try:                                                        # which logical processors this process may use
+        if platform.system() == "Windows":
+            import ctypes
+            from ctypes import wintypes
+            k = ctypes.WinDLL("kernel32")
+            k.GetCurrentProcess.restype = wintypes.HANDLE
+            k.GetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t),
+                                                 ctypes.POINTER(ctypes.c_size_t)]
+            pm, sm = ctypes.c_size_t(), ctypes.c_size_t()
+            if k.GetProcessAffinityMask(k.GetCurrentProcess(), ctypes.byref(pm), ctypes.byref(sm)):
+                info["affinity"] = f"{bin(pm.value).count('1')} of {bin(sm.value).count('1')} ({pm.value:#x})"
+        elif hasattr(os, "sched_getaffinity"):
+            info["affinity"] = f"{len(os.sched_getaffinity(0))} of {os.cpu_count()}"
+    except Exception:                                           # noqa: BLE001
+        pass
     if platform.system() == "Windows":
         try:
             out = subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, text=True, timeout=10).stdout
@@ -1339,7 +1354,7 @@ def cmd_launchcost(args):
     gname = torch.cuda.get_device_name(device) if cuda else "cpu"
     before = cpu_info()
     print(f"host: {before.get('name')} | {before.get('logical_cores')} logical cores | "
-          + " | ".join(f"{k} {before[k]}" for k in ("power_plan", "load_pct", "performance_pct", "base_mhz")
+          + " | ".join(f"{k} {before[k]}" for k in ("affinity", "power_plan", "load_pct", "performance_pct", "base_mhz")
                        if k in before) + f" | GPU {gname}")
     items = []
 

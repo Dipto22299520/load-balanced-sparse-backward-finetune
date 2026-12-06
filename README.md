@@ -354,7 +354,8 @@ own process, and keeps going when one fails:
 After that, "core" rounds repeat until the budget (default 7 h) is used up, to show drift and noise
 over the night. Windows is kept awake, nvidia-smi logs clocks, temperature, power and the
 processes on the GPU, and typeperf logs the CPU's load and clock (Windows; the summary shows them per
-job, with the power plan). Everything lands in `results/night/<gpu>/<time>/`; read `night_summary.md`
+job, with the power plan). On a hybrid CPU every job is pinned to the performance cores (see "Pinning"
+below). Everything lands in `results/night/<gpu>/<time>/`; read `night_summary.md`
 first. `--dry-run` prints the plan with time estimates, and `--smoke` checks the driver on the tiny
 model in about 2 minutes. Ctrl+C stops it and keeps what has finished.
 
@@ -387,6 +388,46 @@ Every core round runs `launchcost`, a Llama 5% pair (GPU-bound) and a Qwen batch
 (CPU-bound), so the summary shows host speed next to a step time that depends on it and one that
 does not. Set the High performance power plan before you start: CPU-bound runs depend on it. The
 driver notes which plan is active.
+
+**What the 6 h run showed** (`results/night/rtx-4080-super/20261205-020207`, 215 jobs, self-test
+15/15 on the GPU, ratios paired at 5% density):
+
+| | model / fused | model / LoRA | model / dx_only | peak GiB (model = fused) |
+|---|---:|---:|---:|---:|
+| Qwen2.5-1.5B, batch 2 | 0.990 ± 0.003 | 0.833 | 1.042 | 12.66 |
+| Qwen2.5-3B, batch 1 | 0.992 ± 0.006 | 0.850 | 1.040 | 12.94 |
+| Qwen2.5-1.5B, batch 1 | 0.998 ± 0.023 | 0.872 | 1.076 | 7.96 |
+| Llama-3.2-1B, batch 2 (50 core rounds) | 1.006 ± 0.012 | 0.906 | 1.051 | 9.09 |
+
+- `sparse_dw_model` fits wherever `sparse_dw_fused` does and is 1-1.3% faster on the Qwen models at
+  5-10%. On Llama it is ~0.6% slower, although its tile kernels take ~0.8 ms less per step.
+- The chain on Llama at 5%: masked 247.2 -> sparse_opt 199.2 -> sparse_dw 172.5 -> sparse_dw_model
+  167.9 ms (dx_only 158.4, LoRA 184.2): 0.68x masked. At 20% the cuBLAS `sparse_dw` (210 ms) falls
+  behind `sparse_dw_model` (175 ms).
+- The grouped write-back costs 12-30 us of CPU against 1.3-4.3 ms for one copy per weight; in the
+  GPU-bound Llama steps that is ~1% (model / dx_only 1.048 against 1.060), inside the noise.
+- **The host CPU (i7-14700K: performance and efficiency cores) decided the CPU-bound numbers.** For
+  most of the night Windows ran the jobs on the efficiency cores: launchcost's pure-Python time
+  alternated between 5.4 and 11.2 us while CPU load (4%) and clock stayed normal, and Qwen-1.5B batch
+  1 went from 102.5 ms (dx_only, early) to ~126 ms. Starved of work, the GPU dropped from 2760 to
+  ~2000 MHz with the GPU-idle clock reason, so even the profiled kernel times grew ~30%. Llama at
+  batch 2 has enough GPU work to stay at full clock and did not change.
+
+**Pinning to the performance cores.** Since then `run_night.py` pins itself, and so every job, to the
+performance cores of a hybrid CPU (Windows; `--pin auto`, the default; `--pin off` to disable). It
+finds them with `GetSystemCpuSetInformation`, and the summary says which processors it used.
+`launchcost` records the affinity it ran with. By hand, pin the PowerShell session (its child
+processes inherit it): `(Get-Process -Id $PID).ProcessorAffinity = 0xFFFF` on an i7-14700K, whose
+performance cores are logical processors 0-15. The GPU log is now every 5 s, and the summary shows
+the busy GPU's clock, power and GPU-idle share per job.
+
+**The pinned study.** `python run_night.py --plan pinned --hours 6` (about 1.2 h of main jobs, then
+~10-minute core rounds) repeats the comparisons the efficiency cores spoiled, pinned: Qwen-1.5B
+batch 1 with every sparse dW variant and with `--writeback loop`, Llama at batch 1, and Llama at
+batch 2 (`sparse_dw_model` against `sparse_dw_fused` again, and `--writeback loop`). Jobs named
+`unpinned*` run on every core as controls. Every core round runs `launchcost` and a Qwen batch-1
+pair both pinned and unpinned (alternating which goes first) plus a Llama pair, and the summary ends
+the core series with a pinned vs unpinned table.
 
 ## 8. Measurement notes
 
