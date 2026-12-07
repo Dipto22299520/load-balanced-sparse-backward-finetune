@@ -1,0 +1,39 @@
+W1207 02:12:38.523000 23380 .venv\Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+Loading weights:   0%|          | 0/338 [00:00<?, ?it/s]Loading weights:   3%|▎         | 11/338 [00:00<00:03, 104.56it/s]Loading weights:  20%|██        | 69/338 [00:00<00:00, 352.24it/s]Loading weights:  31%|███       | 104/338 [00:00<00:01, 208.52it/s]Loading weights:  49%|████▉     | 165/338 [00:00<00:00, 282.92it/s]Loading weights:  58%|█████▊    | 197/338 [00:00<00:00, 272.28it/s]Loading weights:  67%|██████▋   | 227/338 [00:00<00:00, 252.77it/s]Loading weights:  88%|████████▊ | 296/338 [00:00<00:00, 356.04it/s]Loading weights:  99%|█████████▉| 336/338 [00:01<00:00, 355.46it/s]Loading weights: 100%|██████████| 338/338 [00:01<00:00, 304.86it/s]
+attention: SDPA backend 'cudnn' (auto)
+C:\Users\user7\Desktop\New folder\lbsb\.venv\Lib\site-packages\torch\profiler\profiler.py:217: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+
+========================================================================
+mode=sparse_dw_fused_d0.1  model=Qwen/Qwen2.5-1.5B  device=NVIDIA GeForce RTX 4080 SUPER (80 SMs)
+params with grad: 130,285,568 / 1,543,714,304 (8.44%)
+params actually trained (unmasked): 130,285,568 (8.44%)
+step time (median of 20): 115.2 ms | tokens/s: 8,892 | peak mem: 8.29 GiB
+GPU kernel time per step: 108.2 ms  (busy ~94%, gaps/launch overhead ~6%)
+   matmul              66.7 ms   61.6%
+   other               28.8 ms   26.6%
+   optimizer            6.4 ms    5.9%
+   attention            5.8 ms    5.4%
+   memcpy/memset        0.5 ms    0.5%
+top kernels:
+      18.34 ms  x495   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn
+      16.11 ms  x252   ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_tn
+       8.50 ms  x84    _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+       8.17 ms  x84    _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3
+       6.42 ms  x21    _ZN2at6native52_GLOBAL__N__aed75f65_19_fused_adamw_impl_cu_8b44fa2325multi_tenso
+       4.46 ms  x3     _ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3
+       4.45 ms  x588   _tile_dw_kernel
+       4.44 ms  x3     ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn
+note: 'busy' compares profiled kernel time with un-profiled wall time; treat it as approximate.
+
+tile census (block=128, density=0.1, SMs=80):
+   weight     shape            tiles  active  active/SMs
+   q_proj     1536x1536          144      14        0.17
+   k_proj     256x1536            24       2        0.03
+   v_proj     256x1536            24       2        0.03
+   o_proj     1536x1536          144      14        0.17
+   gate_proj  8960x1536          840      84        1.05
+   up_proj    8960x1536          840      84        1.05
+   down_proj  1536x8960          840      84        1.05
+
+saved results\night\rtx-4080-super\20261207-020705\pin_qwen_b1\rtx-4080-super\20261207-020758\rep02\qwen2.5-1.5b\step_sparse_dw_fused_d0.1.json

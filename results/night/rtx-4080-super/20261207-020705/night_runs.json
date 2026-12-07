@@ -1,0 +1,3029 @@
+{
+  "started": "2026-12-07T02:07:05",
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "hours": 6.0,
+  "jobs": [
+    {
+      "name": "selftest",
+      "what": "self-test",
+      "kind": "selftest",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.4,
+      "started": "2026-12-07T02:07:05",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\selftest",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "launchcost_start",
+      "what": "launch cost, pinned to the performance cores",
+      "kind": "launchcost",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T02:07:30",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\launchcost_start",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "launchcost_start_unpinned",
+      "what": "launch cost, unpinned (Windows picks the cores)",
+      "kind": "launchcost",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T02:07:44",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\launchcost_start_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "pin_qwen_b1",
+      "what": "Qwen-1.5B batch 1 (CPU-bound), pinned, 5 repeats",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 13.6,
+      "started": "2026-12-07T02:07:58",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\pin_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "pin_qwen_b1_loop",
+      "what": "Qwen-1.5B batch 1 with the per-weight write-back, pinned: compare sparse_dw_model / dx_only with pin_qwen_b1",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 3.5,
+      "started": "2026-12-07T02:21:31",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\pin_qwen_b1_loop",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "pin_llama_b1",
+      "what": "Llama batch 1, pinned, 4 repeats (unreadable in the wpass run)",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 8.5,
+      "started": "2026-12-07T02:25:04",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\pin_llama_b1",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "pin_llama",
+      "what": "Llama batch 2, pinned, 5 repeats: sparse_dw_model against sparse_dw_fused again",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 9.2,
+      "started": "2026-12-07T02:33:31",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\pin_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "pin_llama_loop",
+      "what": "Llama batch 2 with the per-weight write-back, pinned: compare with pin_llama",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 4.5,
+      "started": "2026-12-07T02:42:44",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\pin_llama_loop",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "launchcost_mid",
+      "what": "launch cost halfway, pinned",
+      "kind": "launchcost",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T02:47:15",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\launchcost_mid",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "unpinned_qwen_b1",
+      "what": "Qwen-1.5B batch 1 unpinned (control for pin_qwen_b1)",
+      "kind": "sparse",
+      "core": false,
+      "exit": 0,
+      "minutes": 9.0,
+      "started": "2026-12-07T02:47:29",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\unpinned_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "launchcost_end",
+      "what": "launch cost after the main plan, pinned",
+      "kind": "launchcost",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T02:56:29",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\launchcost_end",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "launchcost_end_unpinned",
+      "what": "launch cost after the main plan, unpinned",
+      "kind": "launchcost",
+      "core": false,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T02:56:43",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\launchcost_end_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core01_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T02:57:00",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core01_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core01_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T02:57:14",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core01_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core01_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T02:59:14",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core01_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core01_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T02:59:31",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core01_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core01_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:02:38",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core01_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core02_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:03:57",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core02_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core02_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T03:04:14",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core02_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core02_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T03:07:21",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core02_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core02_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T03:07:35",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core02_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core02_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:09:34",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core02_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core03_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T03:10:54",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core03_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core03_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T03:11:08",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core03_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core03_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:13:08",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core03_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core03_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T03:13:24",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core03_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core03_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:16:30",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core03_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core04_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:17:50",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core04_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core04_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T03:18:06",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core04_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core04_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T03:21:10",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core04_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core04_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T03:21:24",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core04_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core04_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:23:24",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core04_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core05_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T03:24:44",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core05_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core05_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T03:24:58",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core05_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core05_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:26:58",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core05_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core05_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T03:27:14",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core05_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core05_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:30:20",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core05_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core06_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:31:40",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core06_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core06_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T03:31:58",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core06_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core06_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T03:35:04",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core06_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core06_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T03:35:17",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core06_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core06_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:37:18",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core06_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core07_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T03:38:38",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core07_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core07_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T03:38:51",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core07_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core07_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:40:52",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core07_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core07_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T03:41:09",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core07_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core07_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:44:13",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core07_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core08_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:45:33",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core08_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core08_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T03:45:50",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core08_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core08_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T03:48:57",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core08_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core08_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T03:49:10",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core08_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core08_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:51:11",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core08_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core09_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T03:52:31",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core09_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core09_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T03:52:44",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core09_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core09_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:54:45",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core09_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core09_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T03:55:01",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core09_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core09_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T03:58:06",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core09_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core10_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T03:59:26",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core10_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core10_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.4,
+      "started": "2026-12-07T03:59:43",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core10_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core10_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:03:09",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core10_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core10_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:03:23",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core10_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core10_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T04:05:23",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core10_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core11_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:06:44",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core11_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core11_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:06:58",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core11_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core11_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T04:08:58",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core11_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core11_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T04:09:14",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core11_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core11_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T04:12:20",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core11_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core12_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T04:13:40",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core12_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core12_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T04:13:57",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core12_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core12_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:17:02",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core12_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core12_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:17:16",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core12_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core12_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T04:19:16",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core12_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core13_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:20:36",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core13_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core13_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:20:50",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core13_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core13_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T04:22:50",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core13_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core13_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T04:23:06",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core13_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core13_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T04:26:10",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core13_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core14_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T04:27:30",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core14_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core14_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T04:27:47",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core14_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core14_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:30:54",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core14_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core14_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:31:08",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core14_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core14_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T04:33:08",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core14_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core15_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:34:28",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core15_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core15_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:34:42",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core15_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core15_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T04:36:42",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core15_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core15_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T04:36:59",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core15_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core15_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T04:40:06",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core15_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core16_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T04:41:25",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core16_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core16_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T04:41:42",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core16_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core16_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:44:48",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core16_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core16_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:45:02",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core16_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core16_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T04:47:02",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core16_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core17_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:48:22",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core17_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core17_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:48:36",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core17_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core17_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T04:50:36",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core17_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core17_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T04:50:53",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core17_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core17_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T04:53:56",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core17_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core18_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T04:55:17",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core18_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core18_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T04:55:33",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core18_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core18_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T04:58:37",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core18_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core18_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T04:58:51",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core18_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core18_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:00:52",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core18_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core19_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:02:12",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core19_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core19_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:02:26",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core19_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core19_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T05:04:26",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core19_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core19_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T05:04:43",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core19_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core19_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:07:48",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core19_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core20_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T05:09:08",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core20_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core20_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T05:09:24",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core20_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core20_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:12:31",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core20_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core20_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:12:45",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core20_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core20_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:14:45",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core20_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core21_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:16:05",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core21_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core21_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:16:19",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core21_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core21_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T05:18:19",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core21_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core21_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T05:18:35",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core21_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core21_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:21:41",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core21_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core22_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T05:23:02",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core22_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core22_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T05:23:18",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core22_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core22_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:26:24",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core22_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core22_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:26:38",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core22_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core22_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:28:39",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core22_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core23_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:29:59",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core23_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core23_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:30:13",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core23_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core23_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T05:32:13",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core23_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core23_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T05:32:30",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core23_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core23_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:35:37",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core23_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core24_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T05:36:57",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core24_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core24_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T05:37:14",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core24_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core24_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:40:19",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core24_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core24_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:40:33",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core24_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core24_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:42:33",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core24_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core25_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:43:53",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core25_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core25_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:44:07",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core25_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core25_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T05:46:07",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core25_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core25_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T05:46:24",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core25_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core25_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:49:33",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core25_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core26_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T05:50:53",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core26_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core26_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T05:51:09",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core26_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core26_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:54:15",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core26_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core26_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:54:29",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core26_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core26_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T05:56:29",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core26_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core27_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T05:57:49",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core27_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core27_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T05:58:03",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core27_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core27_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:00:04",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core27_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core27_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T06:00:19",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core27_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core27_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:03:26",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core27_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core28_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:04:47",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core28_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core28_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.2,
+      "started": "2026-12-07T06:05:04",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core28_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core28_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T06:08:13",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core28_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core28_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T06:08:27",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core28_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core28_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:10:27",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core28_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core29_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T06:11:47",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core29_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core29_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T06:12:01",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core29_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core29_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:14:01",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core29_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core29_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T06:14:18",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core29_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core29_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:17:22",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core29_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core30_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:18:42",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core30_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core30_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.0,
+      "started": "2026-12-07T06:18:58",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core30_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core30_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T06:22:01",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core30_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core30_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T06:22:15",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core30_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core30_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:24:16",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core30_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core31_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T06:25:36",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core31_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core31_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T06:25:50",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core31_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core31_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:27:50",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core31_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core31_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T06:28:07",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core31_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core31_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:31:13",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core31_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core32_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:32:33",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core32_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core32_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T06:32:49",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core32_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core32_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T06:35:57",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core32_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core32_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T06:36:11",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core32_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core32_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:38:12",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core32_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core33_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T06:39:32",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core33_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core33_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T06:39:46",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core33_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core33_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:41:46",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core33_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core33_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T06:42:03",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core33_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core33_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:45:10",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core33_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core34_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:46:31",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core34_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core34_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T06:46:47",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core34_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core34_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T06:49:53",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core34_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core34_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T06:50:07",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core34_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core34_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:52:07",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core34_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core35_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T06:53:27",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core35_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core35_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T06:53:41",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core35_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core35_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T06:55:41",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core35_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core35_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T06:55:58",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core35_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core35_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T06:59:05",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core35_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core36_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:00:25",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core36_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core36_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T07:00:42",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core36_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core36_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:03:48",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core36_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core36_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:04:02",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core36_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core36_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T07:06:03",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core36_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core37_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:07:23",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core37_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core37_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:07:37",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core37_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core37_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:09:38",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core37_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core37_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.0,
+      "started": "2026-12-07T07:09:54",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core37_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core37_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T07:12:57",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core37_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core38_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:14:18",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core38_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core38_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T07:14:34",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core38_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core38_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:17:41",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core38_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core38_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:17:55",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core38_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core38_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T07:19:55",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core38_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core39_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:21:15",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core39_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core39_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:21:29",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core39_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core39_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:23:30",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core39_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core39_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T07:23:47",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core39_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core39_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T07:26:52",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core39_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core40_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:28:12",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core40_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core40_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.0,
+      "started": "2026-12-07T07:28:29",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core40_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core40_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:31:32",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core40_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core40_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:31:46",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core40_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core40_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T07:33:46",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core40_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core41_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:35:06",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core41_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core41_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:35:20",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core41_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core41_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:37:21",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core41_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core41_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T07:37:37",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core41_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core41_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T07:40:43",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core41_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core42_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:42:03",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core42_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core42_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T07:42:20",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core42_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core42_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:45:25",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core42_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core42_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:45:39",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core42_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core42_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T07:47:40",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core42_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core43_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:49:00",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core43_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core43_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:49:14",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core43_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core43_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:51:15",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core43_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core43_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.0,
+      "started": "2026-12-07T07:51:32",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core43_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core43_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T07:54:32",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core43_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core44_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T07:55:52",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core44_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core44_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.0,
+      "started": "2026-12-07T07:56:09",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core44_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    },
+    {
+      "name": "core44_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T07:59:13",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core44_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core44_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T07:59:27",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core44_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core44_pair_llama",
+      "what": "Llama 5% pair, pinned (GPU-bound drift check)",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 1.3,
+      "started": "2026-12-07T08:01:27",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core44_pair_llama",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core45_launchcost",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.2,
+      "started": "2026-12-07T08:02:47",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core45_launchcost",
+      "env": {},
+      "pinned": true
+    },
+    {
+      "name": "core45_pair_qwen_b1",
+      "what": "Qwen-1.5B batch 1 5% pair, pinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 2.0,
+      "started": "2026-12-07T08:03:01",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core45_pair_qwen_b1",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": true
+    },
+    {
+      "name": "core45_launchcost_unpinned",
+      "what": "launch cost: CPU time per call of a step's small operations",
+      "kind": "launchcost",
+      "core": true,
+      "exit": 0,
+      "minutes": 0.3,
+      "started": "2026-12-07T08:05:01",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core45_launchcost_unpinned",
+      "env": {},
+      "pinned": false
+    },
+    {
+      "name": "core45_pair_qwen_b1_unpinned",
+      "what": "Qwen-1.5B batch 1 5% pair, unpinned",
+      "kind": "sparse",
+      "core": true,
+      "exit": 0,
+      "minutes": 3.1,
+      "started": "2026-12-07T08:05:18",
+      "dir": "results\\night\\rtx-4080-super\\20261207-020705\\core45_pair_qwen_b1_unpinned",
+      "env": {
+        "LBSB_SPILL_MARGIN": "1.0"
+      },
+      "pinned": false
+    }
+  ],
+  "not_started": [],
+  "plan": "pinned",
+  "power_plan": "High performance",
+  "pin": "0-15 (16 logical processors)"
+}

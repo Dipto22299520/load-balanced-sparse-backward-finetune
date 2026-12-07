@@ -1,0 +1,164 @@
+{
+  "models": {
+    "Qwen/Qwen2.5-1.5B": {
+      "arms": {
+        "dx_only": {
+          "step_ms": {
+            "n": 2,
+            "mean": 106.78,
+            "std": 0.8909545442950435
+          },
+          "matmul_ms": {
+            "n": 2,
+            "mean": 62.44,
+            "std": 0.04242640687119446
+          },
+          "optimizer_ms": null,
+          "peak_gib": {
+            "n": 2,
+            "mean": 6.912,
+            "std": 0.0
+          }
+        },
+        "lora": {
+          "step_ms": {
+            "n": 2,
+            "mean": 191.215,
+            "std": 0.14849242404916052
+          },
+          "matmul_ms": {
+            "n": 2,
+            "mean": 73.545,
+            "std": 0.007071067811859044
+          },
+          "optimizer_ms": {
+            "n": 2,
+            "mean": 2.68,
+            "std": 0.0
+          },
+          "peak_gib": {
+            "n": 2,
+            "mean": 7.667,
+            "std": 0.0
+          }
+        },
+        "sparse_dw_fused_d0.05": {
+          "step_ms": {
+            "n": 2,
+            "mean": 121.535,
+            "std": 1.1808683245815357
+          },
+          "matmul_ms": {
+            "n": 2,
+            "mean": 65.39,
+            "std": 0.04242640687119446
+          },
+          "optimizer_ms": {
+            "n": 2,
+            "mean": 4.145,
+            "std": 0.007071067811865952
+          },
+          "peak_gib": {
+            "n": 2,
+            "mean": 7.959,
+            "std": 0.0
+          }
+        },
+        "sparse_dw_model_d0.05": {
+          "step_ms": {
+            "n": 2,
+            "mean": 118.995,
+            "std": 0.13435028842544242
+          },
+          "matmul_ms": {
+            "n": 2,
+            "mean": 64.145,
+            "std": 0.13435028842544242
+          },
+          "optimizer_ms": {
+            "n": 2,
+            "mean": 4.155,
+            "std": 0.007071067811865324
+          },
+          "peak_gib": {
+            "n": 2,
+            "mean": 7.965,
+            "std": 0.0
+          }
+        }
+      },
+      "ratios": {
+        "0.05": {
+          "sparse_opt / masked": null,
+          "gap recovered": null,
+          "sparse_opt / dx_only": null,
+          "masked / dx_only": null,
+          "sparse_opt / dense_linears": null,
+          "sparse_dw / masked": null,
+          "sparse_dw gap recovered": null,
+          "sparse_dw / dx_only": null,
+          "tile dW ms": null,
+          "sparse_dw_fused / masked": null,
+          "sparse_dw_fused gap recovered": null,
+          "sparse_dw_fused / dx_only": {
+            "n": 2,
+            "mean": 1.1382670669565158,
+            "std": 0.020556401390783224
+          },
+          "sparse_dw_fused tile dW ms": {
+            "n": 2,
+            "mean": 2.950000000000003,
+            "std": 0.0
+          },
+          "sparse_dw_layer / masked": null,
+          "sparse_dw_layer gap recovered": null,
+          "sparse_dw_layer / dx_only": null,
+          "sparse_dw_layer tile dW ms": null,
+          "sparse_dw_model / masked": null,
+          "sparse_dw_model gap recovered": null,
+          "sparse_dw_model / dx_only": {
+            "n": 2,
+            "mean": 1.114438123727067,
+            "std": 0.010556883303012788
+          },
+          "sparse_dw_model tile dW ms": {
+            "n": 2,
+            "mean": 1.7049999999999983,
+            "std": 0.09192388155424797
+          },
+          "ideal tile dW ms": null,
+          "sparse_dw_fused / sparse_dw": null,
+          "sparse_dw_layer / sparse_dw_fused": null,
+          "sparse_dw_model / sparse_dw_fused": {
+            "n": 2,
+            "mean": 0.9791415186628571,
+            "std": 0.008408169796734963
+          },
+          "sparse_dw_model / sparse_dw_layer": null,
+          "masked / lora": null,
+          "sparse_opt / lora": null,
+          "sparse_dw / lora": null,
+          "sparse_dw_fused / lora": {
+            "n": 2,
+            "mean": 0.63559603149456,
+            "std": 0.006669191852177915
+          },
+          "sparse_dw_layer / lora": null,
+          "sparse_dw_model / lora": {
+            "n": 2,
+            "mean": 0.6223104256849186,
+            "std": 0.0011858832834582308
+          }
+        }
+      },
+      "batch": 1,
+      "seq_len": 1024,
+      "block": 128
+    }
+  },
+  "failed": [],
+  "root": "results\\night\\rtx-4080-super\\20261207-020705\\core05_pair_qwen_b1_unpinned\\rtx-4080-super\\20261207-032714",
+  "writeback": [
+    "grouped"
+  ]
+}
