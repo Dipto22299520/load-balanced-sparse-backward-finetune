@@ -6,6 +6,7 @@
 transformers==5.24.1
 peft==0.22.0
 accelerate==1.16.0
+datasets          # train.py: MetaMathQA and GSM8K
 tqdm
 packaging
 # Optional, only for the Triton modes (sparse_dw_fused, sparse_dw_layer, sparse_dw_model; tile_kernels.py).

@@ -12,6 +12,7 @@ active tiles compared with the GPU's SM count.
 | `run_overnight.py` | Long validation: self-test, then many repeats of the sweep, plus variants |
 | `run_sparse_opt.py` | Next step: how much a tile-sparse optimizer and a sparse dW recover (section 7) |
 | `run_night.py` | An unattended night (7 h): every study above in priority order, then drift rounds (section 7) |
+| `train.py` | Real fine-tuning runs (MetaMathQA, then GSM8K): LoRA against the sparse tiles, tile selection, quality (section 9) |
 | `tile_kernels.py` | The Triton tile dW kernels behind `sparse_dw_fused`, `sparse_dw_layer` and `sparse_dw_model` (section 7). Needs Triton |
 | `requirements.txt` | Pinned Python packages (install PyTorch separately, see below) |
 
@@ -450,3 +451,45 @@ These are things the profiler does deliberately. Check them if numbers look odd.
 - **The cuBLAS version is read from the loaded library.** `torch.version.cuda` only says which
   toolkit torch was built with. A separately installed cuBLAS (the GB10 fix, 12.8 to 12.9) shows up
   only in the `cuBLAS` field of the report header and of every result file.
+
+---
+
+## 9. Training runs: quality (`train.py`)
+
+Every number above times steps on random token ids. `train.py` trains on real data with the same kernels
+and the same tile census, then evaluates the result:
+
+- **data**: MetaMathQA (the first `--examples` of a fixed shuffle, 20,000 by default), prompt + response
+  + EOS, loss on the response only. Micro-batches of 4 similar-length examples, right-padded to a multiple
+  of 128 tokens, 8 micro-batches per optimizer step (batch 32), 1 epoch, warm-up 3% then cosine.
+- **eval**: GSM8K test (1,319 questions), greedy, up to 512 new tokens, the same prompt; the answer is
+  the number after "The answer is:" (MetaMathQA's format), else the last number.
+- **methods**: `none` (the base model), `lora` (r=16 on every linear, fp32 adapters under bf16 autocast,
+  lr 2e-4), `sparse` (ours: `sparse_dw_model`, lr 1e-4) and `masked` (autograd's dense dW, then the
+  active tiles: the reference).
+- **fp32 master tiles.** bf16 cannot hold an update smaller than its step, so the trained tiles keep an
+  fp32 copy with the AdamW state; after each step it is rounded into W (grouped write-back). The
+  speed benchmarks above update the bf16 tiles directly, so a training step does slightly more work
+  (two multi-tensor copies).
+- **tile selection** (`--select`, per weight, the same tile counts as the speed runs): `random` (the
+  exact tiles profile_step.py times), `grad` (dW^2 summed per tile over 64 warm-up micro-batches, no
+  updates), `wanda` (|W| x activation norm) and `magnitude` (|W|).
+- **attention**: training probes and fixes the SDPA backend as `profile_step.py step` does (cuDNN on the
+  4080 Super); generation, which has a padding mask, lets PyTorch choose.
+
+```bash
+pip install datasets
+python train.py suite --plan check      # sparse vs masked, 200 steps, same tiles and seed: curves must match
+python train.py suite --plan first      # + base, LoRA, sparse random / grad / wanda, an lr sweep (~2.5 h)
+python train.py report                  # every run: loss, GSM8K, ms/step, tokens/s, peak memory
+python train.py run --method sparse --select grad --density 0.05 --seed 1    # one run
+```
+
+Output: `results/train/<gpu>/<model>/<timestamp>-<tag>/` with `run.json`, `log.jsonl` (loss, lr and
+gradient norm per step) and `eval_samples.jsonl` (every question, output and extracted answer), plus
+`results/train/<gpu>/summary.md` from the report. The trained tiles or the adapter go to `checkpoints/`
+(not in git); `python train.py eval --run <run folder>` evaluates one again.
+
+**Checked on CPU** (tiny model, Triton interpreter, fp32): `sparse` and `masked` give the same loss to 4
+decimals at every step, with the grouped write-back. The interpreter computes bf16 wrongly, so CPU tests
+use `--dtype fp32`; on the GPU, bf16 is covered by the self-test.
