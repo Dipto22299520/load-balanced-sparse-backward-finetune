@@ -4,6 +4,8 @@ Phase 0 profiling for selective (sparse) fine-tuning on a single GPU. The tools 
 time in a fine-tuning step goes, and how weight-gradient matmul throughput depends on the number of
 active tiles compared with the GPU's SM count.
 
+New to the code? Start with [CODE_GUIDE.md](CODE_GUIDE.md): how the pieces fit together and a reading order.
+
 | File | What it does |
 |---|---|
 | `run_phase0.py` | Runs the whole Phase 0 sweep in one command and writes the go / no-go report |
