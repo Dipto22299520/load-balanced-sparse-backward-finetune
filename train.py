@@ -376,7 +376,7 @@ def lm_loss(model, inp, lab, reduction="mean"):
 
 
 def autocast_ctx(args, device):
-    if args.method == "lora" and device.type == "cuda":
+    if args.method == "lora" and getattr(args, "lora_dtype", "fp32") == "fp32" and device.type == "cuda":
         return torch.autocast("cuda", dtype=torch.bfloat16)
     return contextlib.nullcontext()
 
@@ -403,7 +403,10 @@ def setup_method(model, args, examples, pad_id, device):
         torch.manual_seed(args.seed)
         cfg = LoraConfig(r=args.lora_r, lora_alpha=2 * args.lora_r, lora_dropout=0.0, task_type="CAUSAL_LM",
                          target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
-        model = get_peft_model(model, cfg)                       # fp32 adapters (peft's default), bf16 autocast
+        if getattr(args, "lora_dtype", "fp32") == "bf16":         # as the speed runs: bf16 adapters, no autocast
+            model = get_peft_model(model, cfg, autocast_adapter_dtype=False)
+        else:                                                     # fp32 adapters (peft's default), bf16 autocast
+            model = get_peft_model(model, cfg)
         params = [p for p in model.parameters() if p.requires_grad]
         info["params_trained"] = sum(p.numel() for p in params)
         info["adapter_dtype"] = str(params[0].dtype)
@@ -615,7 +618,7 @@ def run_tag(args):
     if args.method in ("sparse", "masked"):
         t += f"-{args.select}-d{args.density:g}"
     if args.method == "lora":
-        t += f"-r{args.lora_r}"
+        t += f"-r{args.lora_r}" + ("-bf16" if getattr(args, "lora_dtype", "fp32") == "bf16" else "")
     if args.method != "none":
         t += f"-lr{args.lr:g}-s{args.seed}"
     return t + (f"-{args.tag}" if args.tag else "")
@@ -793,7 +796,8 @@ def cmd_report(args):
         sel = c["select"] if c["method"] in ("sparse", "masked") else ""
         dens = f"{c['density']:g}" if sel else ""
         lr = f"{c['lr']:g}" if c["method"] != "none" else ""
-        meth = f"lora r{c['lora_r']}" if c["method"] == "lora" else c["method"]
+        meth = (f"lora r{c['lora_r']}" + (" bf16" if c.get("lora_dtype") == "bf16" else "")
+                if c["method"] == "lora" else c["method"])
         acc = ev.get("accuracy")
         if ev and ev.get("n", 0) < 1319:
             acc = f"{acc} (n={ev['n']})"
@@ -884,6 +888,29 @@ def suite_plan(plan, args):
         # 4. more data: 50k examples, the main pair (last: skipped if the time budget is used up)
         jobs += [("sparse_grad_50k", ["--method", "sparse", "--select", "grad", "--examples", "50000"]),
                  ("lora_50k", ["--method", "lora", "--examples", "50000"])]
+    if plan == "llama":
+        # Qwen2.5-1.5B starts at 58% on GSM8K and every method ends at ~70%: too little headroom to tell
+        # methods apart. Llama-3.2-1B is a much weaker math model. Main jobs first, extras after.
+        L = ["--model", "meta-llama/Llama-3.2-1B"]
+        Q = ["--model", "Qwen/Qwen2.5-1.5B"]
+        for m in ("masked", "sparse"):
+            jobs.append((f"llama_check_{m}", L + ["--method", m, "--select", "random", "--density", "0.05",
+                                                   "--tag", "check"] + check))
+        jobs.append(("llama_base", L + ["--method", "none"]))
+        for sd in ("0", "1", "2"):
+            jobs += [(f"llama_lora_s{sd}", L + ["--method", "lora", "--seed", sd]),
+                     (f"llama_sparse_random_s{sd}", L + ["--method", "sparse", "--select", "random", "--seed", sd]),
+                     (f"llama_sparse_grad_s{sd}", L + ["--method", "sparse", "--select", "grad", "--seed", sd])]
+        # LoRA with bf16 adapters (the speed runs' setting): its training speed and whether quality holds
+        jobs += [("llama_lora_bf16", L + ["--method", "lora", "--lora-dtype", "bf16"]),
+                 ("qwen_lora_bf16", Q + ["--method", "lora", "--lora-dtype", "bf16"])]
+        jobs += [("llama_sparse_random_d0.01", L + ["--method", "sparse", "--select", "random", "--density", "0.01"]),
+                 ("llama_sparse_grad_d0.01", L + ["--method", "sparse", "--select", "grad", "--density", "0.01"]),
+                 ("llama_sparse_random_d0.1", L + ["--method", "sparse", "--select", "random", "--density", "0.1"]),
+                 ("qwen_sparse_grad_d0.2_lr3e-5", Q + ["--method", "sparse", "--select", "grad", "--density", "0.2",
+                                                       "--lr", "3e-5"])]
+        jobs += [("llama_sparse_random_50k", L + ["--method", "sparse", "--select", "random", "--examples", "50000"]),
+                 ("llama_lora_50k", L + ["--method", "lora", "--examples", "50000"])]
     if plan == "smoke":
         jobs = [(f"check_{m}", ["--method", m, "--select", "random", "--density", "0.05", "--tag", "check",
                                 "--max-steps", "6", "--eval-limit", "-1", "--no-save"]) for m in ("masked", "sparse")]
@@ -951,6 +978,8 @@ def main():
                    help="sparse's tile dW: model = one grouped launch per backward (sparse_dw_model)")
     r.add_argument("--writeback", default="auto", choices=["auto", "grouped", "loop"])
     r.add_argument("--lora-r", type=int, default=16)
+    r.add_argument("--lora-dtype", default="fp32", choices=["fp32", "bf16"],
+                   help="fp32: adapters in fp32 under bf16 autocast (usual); bf16: as profile_step's speed runs")
     r.add_argument("--lr", type=float, default=None, help="default: lora 2e-4, sparse / masked 1e-4")
     r.add_argument("--weight-decay", type=float, default=0.0)
     r.add_argument("--warmup", type=float, default=0.03, help="warm-up share of the steps (then cosine to 0)")
@@ -985,7 +1014,7 @@ def main():
 
     s = sub.add_parser("suite", help="several runs one after another, then the report")
     add_common(s)
-    s.add_argument("--plan", default="first", choices=["check", "first", "round2", "seeds", "density", "smoke"])
+    s.add_argument("--plan", default="first", choices=["check", "first", "round2", "llama", "seeds", "density", "smoke"])
     s.add_argument("--check-steps", type=int, default=200, help="optimizer steps of the correctness pair")
     s.add_argument("--hours", type=float, default=0, help="start no new run after this many hours (0 = no limit)")
     s.add_argument("--dry-run", action="store_true")

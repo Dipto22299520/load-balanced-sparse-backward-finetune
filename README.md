@@ -484,6 +484,7 @@ pip install datasets
 python train.py suite --plan check      # sparse vs masked, 200 steps, same tiles and seed: curves must match
 python train.py suite --plan first      # + base, LoRA, sparse random / grad / wanda, an lr sweep (~2.5 h)
 python train.py suite --plan round2 --hours 6.5   # seeds 1-2, LoRA lr / rank, density, 50k examples (~6 h)
+python train.py suite --plan llama --hours 6.5    # the main comparison on Llama-3.2-1B, LoRA with bf16 adapters (~5 h)
 python train.py report                  # every run: loss, GSM8K, ms/step, tokens/s, peak memory
 python train.py run --method sparse --select grad --density 0.05 --seed 1    # one run
 ```
@@ -520,3 +521,22 @@ use `--dtype fp32`; on the GPU, bf16 is covered by the self-test.
   0.85-0.88 of LoRA) and quality from here.
 - `padding_share` in these runs counted the prompt tokens as padding. From `round2` on it counts only
   real padding, and `target_share` gives the share of response tokens.
+
+### Round 2 (Qwen2.5-1.5B): every method lands at ~70%
+
+| run | GSM8K % | train min | peak GB | trained params |
+|---|---:|---:|---:|---:|
+| LoRA r16, lr 2e-4, 3 seeds | 70.05 ± 0.35 | 21 | 7.9 | 18.5 M |
+| sparse 5% grad, 3 seeds | 69.75 ± 0.27 | 12 | 8.5 | 65.1 M |
+| sparse 5% random, 3 seeds | 70.31 ± 0.68 | 12 | 8.5 | 65.1 M |
+| LoRA lr 1e-4 / 5e-4 / rank 64 | 70.0 / 69.8 / 70.0 | 21 | 7.9-8.9 | |
+| sparse grad 1% / 2% / 10% / 20% | 70.0 / 69.9 / 70.4 / 67.5 | 12-13 | 7.5-12.1 | 12.8-262 M |
+| sparse random 1% | 69.7 | 12 | 7.5 | 12.8 M |
+| 50k examples: sparse 5% grad / LoRA r16 | 70.9 / 71.2 | 30 / 52 | | |
+
+- Sparse matches LoRA from 1% to 10% density. At 1% it trains fewer parameters than LoRA and needs
+  less memory. 20% probably needs a lower learning rate (its loss is higher).
+- **Tile selection does not matter here:** grad and wanda never beat random beyond noise, at 5% or 1%.
+- The base model already scores 58% and every method ends at ~70%, so this setting has too little
+  headroom to separate methods. The `llama` plan repeats the main comparison on Llama-3.2-1B, a much
+  weaker math model, and times LoRA with bf16 adapters (`--lora-dtype bf16`, the speed runs' setting).
