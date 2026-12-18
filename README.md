@@ -485,6 +485,7 @@ python train.py suite --plan check      # sparse vs masked, 200 steps, same tile
 python train.py suite --plan first      # + base, LoRA, sparse random / grad / wanda, an lr sweep (~2.5 h)
 python train.py suite --plan round2 --hours 6.5   # seeds 1-2, LoRA lr / rank, density, 50k examples (~6 h)
 python train.py suite --plan llama --hours 6.5    # the main comparison on Llama-3.2-1B, LoRA with bf16 adapters (~5 h)
+python train.py suite --plan llama2 --hours 6.5   # Llama: tuned / parameter-matched LoRA, seeds 3-4, 2% and 10% (~5.5 h)
 python train.py report                  # every run: loss, GSM8K, ms/step, tokens/s, peak memory
 python train.py run --method sparse --select grad --density 0.05 --seed 1    # one run
 ```
@@ -540,3 +541,31 @@ use `--dtype fp32`; on the GPU, bf16 is covered by the self-test.
 - The base model already scores 58% and every method ends at ~70%, so this setting has too little
   headroom to separate methods. The `llama` plan repeats the main comparison on Llama-3.2-1B, a much
   weaker math model, and times LoRA with bf16 adapters (`--lora-dtype bf16`, the speed runs' setting).
+
+
+### Llama-3.2-1B: sparse beats LoRA r16
+
+The base model scores 3.2%. Training: 20k examples, 1 epoch, 5% tiles unless noted.
+
+| run | GSM8K % | ms/step | peak GB | trained params |
+|---|---:|---:|---:|---:|
+| LoRA r16 fp32 adapters, 3 seeds | 28.10 ± 1.21 | 1250 | 5.8 | 11.3 M |
+| LoRA r16 bf16 adapters, seed 0 | 27.7 | 1045 | 5.4 | 11.3 M |
+| sparse random, 3 seeds | 29.80 ± 1.29 | 825 | 6.2 | 48.5 M |
+| sparse grad, 3 seeds | **31.16 ± 1.32** | 825 | 6.2 | 48.5 M |
+| sparse random / grad at 1% | 19.1 / 21.2 | 810 | 5.5 | 10.0 M |
+| sparse random at 10% | 34.7 | 840 | 7.2 | 97.0 M |
+| 50k examples: sparse random / LoRA r16 | 35.6 / 34.5 | 826 / 1270 | | |
+
+- Sparse grad is ahead of LoRA on every seed (+2.1, +5.8, +1.3). Runs with the same seed see the data in
+  the same order. Grad is ahead of random on every seed (+0.5, +1.6, +2.0) and at 1% (+2.1). Unlike
+  on Qwen, where every method reached ~70%, tile selection seems to help here, though only by ~1.5 points.
+- **Training speed, same code and data:** sparse is 0.79x the step time of LoRA with bf16 adapters on
+  Llama, and 0.69x on Qwen (1180 vs 1714 ms, LoRA bf16 69.9%). bf16 adapters cost no quality on either
+  model.
+- **Correctness:** `sparse` and `masked` stay within 0.0012 in loss over 200 steps (828 vs 1116 ms per
+  step, 6.2 vs 8.0 GB).
+- **Caveat:** at 5%, sparse trains ~4x LoRA r16's parameters with ~0.5 GB more memory. At 1% it uses
+  less memory than LoRA but scores far lower, and LoRA ran at one lr. `llama2` adds a tuned and
+  parameter-matched LoRA (lr sweep, r64), seeds 3-4, and 2% / 10% tiles.
+- Qwen at 20% needs a lower lr: 69.9% at 3e-5 against 67.5% at 1e-4.

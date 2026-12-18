@@ -911,6 +911,34 @@ def suite_plan(plan, args):
                                                        "--lr", "3e-5"])]
         jobs += [("llama_sparse_random_50k", L + ["--method", "sparse", "--select", "random", "--examples", "50000"]),
                  ("llama_lora_50k", L + ["--method", "lora", "--examples", "50000"])]
+    if plan == "llama2":
+        # Llama-3.2-1B, after `llama`: sparse 5% beat LoRA r16 by ~3 points over 3 seeds, but trains ~4x the
+        # parameters and ~0.5 GB more memory, and LoRA ran at one lr. Fairness first, then more seeds.
+        L = ["--model", "meta-llama/Llama-3.2-1B"]
+        lora, grad, rnd = (L + ["--method", "lora"], L + ["--method", "sparse", "--select", "grad"],
+                           L + ["--method", "sparse", "--select", "random"])
+        # 1. a tuned, parameter-matched LoRA: lr sweep at r16, and r64 (~45M parameters, as 5% tiles)
+        jobs += [("llama_lora_lr1e-4", lora + ["--lr", "1e-4"]),
+                 ("llama_lora_lr5e-4", lora + ["--lr", "5e-4"]),
+                 ("llama_lora_lr1e-3", lora + ["--lr", "1e-3"]),
+                 ("llama_lora_r64", lora + ["--lora-r", "64"])]
+        # 2. seeds 3 and 4 of the main arms (5 seeds with `llama`)
+        for sd in ("3", "4"):
+            jobs += [(f"llama_lora_s{sd}", lora + ["--seed", sd]),
+                     (f"llama_sparse_grad_s{sd}", grad + ["--seed", sd]),
+                     (f"llama_sparse_random_s{sd}", rnd + ["--seed", sd])]
+        # 3. about LoRA's memory: 2% tiles
+        jobs += [("llama_sparse_grad_d0.02", grad + ["--density", "0.02"]),
+                 ("llama_sparse_random_d0.02", rnd + ["--density", "0.02"])]
+        # 4. 10% (random 10% was the best 20k run): grad, and a lower lr
+        jobs += [("llama_sparse_grad_d0.1", grad + ["--density", "0.1"]),
+                 ("llama_sparse_grad_d0.1_lr5e-5", grad + ["--density", "0.1", "--lr", "5e-5"])]
+        # 5. more seeds where 1-4 may lead: LoRA r64 and grad 10%
+        for sd in ("1", "2"):
+            jobs += [(f"llama_lora_r64_s{sd}", lora + ["--lora-r", "64", "--seed", sd]),
+                     (f"llama_sparse_grad_d0.1_s{sd}", grad + ["--density", "0.1", "--seed", sd])]
+        # 6. 50k examples, grad (random and LoRA ran in `llama`)
+        jobs.append(("llama_sparse_grad_50k", grad + ["--examples", "50000"]))
     if plan == "smoke":
         jobs = [(f"check_{m}", ["--method", m, "--select", "random", "--density", "0.05", "--tag", "check",
                                 "--max-steps", "6", "--eval-limit", "-1", "--no-save"]) for m in ("masked", "sparse")]
@@ -1014,7 +1042,7 @@ def main():
 
     s = sub.add_parser("suite", help="several runs one after another, then the report")
     add_common(s)
-    s.add_argument("--plan", default="first", choices=["check", "first", "round2", "llama", "seeds", "density", "smoke"])
+    s.add_argument("--plan", default="first", choices=["check", "first", "round2", "llama", "llama2", "seeds", "density", "smoke"])
     s.add_argument("--check-steps", type=int, default=200, help="optimizer steps of the correctness pair")
     s.add_argument("--hours", type=float, default=0, help="start no new run after this many hours (0 = no limit)")
     s.add_argument("--dry-run", action="store_true")
