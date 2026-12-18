@@ -468,7 +468,7 @@ def train(model, opt, examples, pad_id, args, device, log_path):
     it = stream()
     from tqdm import tqdm
     bar = tqdm(total=total, desc=f"train {args.method}", unit="step", dynamic_ncols=True)
-    pending, windows, real_tokens, all_tokens = [], [], 0, 0
+    pending, windows, real_tokens, all_tokens, text_tokens = [], [], 0, 0, 0
     t_win, tok_win, steps_win = time.perf_counter(), 0, 0
     t0 = time.perf_counter()
     log = open(log_path, "w", encoding="utf-8")
@@ -478,7 +478,9 @@ def train(model, opt, examples, pad_id, args, device, log_path):
             lr = lr_at(step, total, args.lr, warmup)
             for g in opt.param_groups:
                 g["lr"] = lr
-            group = [collate(examples, next(it), pad_id) for _ in range(accum)]
+            id_lists = [next(it) for _ in range(accum)]
+            text_tokens += sum(len(examples[i][0]) + len(examples[i][1]) for ids in id_lists for i in ids)
+            group = [collate(examples, ids, pad_id) for ids in id_lists]
             n_tgt = sum(int((lab[:, 1:] != -100).sum()) for _, lab in group)
             loss_sum = torch.zeros((), device=device)
             for inp, lab in group:
@@ -521,8 +523,9 @@ def train(model, opt, examples, pad_id, args, device, log_path):
     return {"steps": total, "steps_per_epoch": per_epoch, "warmup_steps": warmup, "seconds": round(seconds, 1),
             "loss_first": losses[0], "loss_final": round(sum(tail) / len(tail), 4),
             "step_ms_median": round(ms[len(ms) // 2], 1), "target_tokens_per_s": round(tps[len(tps) // 2], 1),
-            "target_tokens": real_tokens, "padded_tokens": all_tokens,
-            "padding_share": round(1 - real_tokens / all_tokens, 3) if all_tokens else None,
+            "target_tokens": real_tokens, "text_tokens": text_tokens, "padded_tokens": all_tokens,
+            "padding_share": round(1 - text_tokens / all_tokens, 3) if all_tokens else None,
+            "target_share": round(real_tokens / all_tokens, 3) if all_tokens else None,
             "peak_mem_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2) if cuda else None}
 
 
@@ -619,7 +622,10 @@ def run_tag(args):
 
 
 def pin(args):
-    if args.pin == "off":
+    if args.pin == "off":                     # a suite's child: report the affinity it inherited
+        cpus, every = ro.process_affinity(), os.cpu_count()
+        if cpus and every and len(cpus) < every:
+            return f"{cpus[0]}-{cpus[-1]} ({len(cpus)} logical processors, inherited)"
         return None
     cpus = ro.performance_cores()
     if cpus and ro.set_affinity(cpus):
@@ -787,16 +793,17 @@ def cmd_report(args):
         sel = c["select"] if c["method"] in ("sparse", "masked") else ""
         dens = f"{c['density']:g}" if sel else ""
         lr = f"{c['lr']:g}" if c["method"] != "none" else ""
+        meth = f"lora r{c['lora_r']}" if c["method"] == "lora" else c["method"]
         acc = ev.get("accuracy")
         if ev and ev.get("n", 0) < 1319:
             acc = f"{acc} (n={ev['n']})"
-        lines.append(f"| {r['model'].split('/')[-1]} | {c['method']} | {sel} | {dens} | {lr} | "
+        lines.append(f"| {r['model'].split('/')[-1]} | {meth} | {sel} | {dens} | {lr} | "
                      f"{c['seed'] if c['method'] != 'none' else ''} | {r['data']['examples']} | {tr.get('steps', '')} | "
                      f"{tr.get('loss_final', '')} | {acc if acc is not None else ''} | {tr.get('step_ms_median', '')} | "
                      f"{tr.get('target_tokens_per_s', '')} | {tr.get('peak_mem_gb', '')} | "
                      f"{mi.get('params_trained', '')} | {r['name']} |")
         if ev.get("n") == 1319 and c["method"] != "none":
-            key = (r["model"], c["method"], sel, dens, lr, r["data"]["examples"], c.get("tag") or "")
+            key = (r["model"], meth, sel, dens, lr, r["data"]["examples"], c.get("tag") or "")
             groups.setdefault(key, []).append(ev["accuracy"])
     multi = {k: v for k, v in groups.items() if len(v) > 1}
     if multi:
@@ -860,6 +867,23 @@ def suite_plan(plan, args):
     if plan == "density":
         for d in ("0.01", "0.02", "0.1", "0.2"):
             jobs.append((f"sparse_grad_d{d}", ["--method", "sparse", "--select", "grad", "--density", d]))
+    if plan == "round2":
+        # 1. seeds 1 and 2 of the three main arms (with seed 0 from `first`: mean and std over 3 seeds)
+        for sd in ("1", "2"):
+            jobs += [(f"lora_s{sd}", ["--method", "lora", "--seed", sd]),
+                     (f"sparse_grad_s{sd}", ["--method", "sparse", "--select", "grad", "--seed", sd]),
+                     (f"sparse_random_s{sd}", ["--method", "sparse", "--select", "random", "--seed", sd])]
+        # 2. a fair LoRA: its learning rate, and a rank with about as many trained parameters as 5% tiles
+        jobs += [("lora_lr1e-4", ["--method", "lora", "--lr", "1e-4"]),
+                 ("lora_lr5e-4", ["--method", "lora", "--lr", "5e-4"]),
+                 ("lora_r64", ["--method", "lora", "--lora-r", "64"])]
+        # 3. density: does selection matter more when fewer tiles are trained?
+        for d in ("0.01", "0.02", "0.1", "0.2"):
+            jobs.append((f"sparse_grad_d{d}", ["--method", "sparse", "--select", "grad", "--density", d]))
+        jobs.append(("sparse_random_d0.01", ["--method", "sparse", "--select", "random", "--density", "0.01"]))
+        # 4. more data: 50k examples, the main pair (last: skipped if the time budget is used up)
+        jobs += [("sparse_grad_50k", ["--method", "sparse", "--select", "grad", "--examples", "50000"]),
+                 ("lora_50k", ["--method", "lora", "--examples", "50000"])]
     if plan == "smoke":
         jobs = [(f"check_{m}", ["--method", m, "--select", "random", "--density", "0.05", "--tag", "check",
                                 "--max-steps", "6", "--eval-limit", "-1", "--no-save"]) for m in ("masked", "sparse")]
@@ -961,7 +985,7 @@ def main():
 
     s = sub.add_parser("suite", help="several runs one after another, then the report")
     add_common(s)
-    s.add_argument("--plan", default="first", choices=["check", "first", "seeds", "density", "smoke"])
+    s.add_argument("--plan", default="first", choices=["check", "first", "round2", "seeds", "density", "smoke"])
     s.add_argument("--check-steps", type=int, default=200, help="optimizer steps of the correctness pair")
     s.add_argument("--hours", type=float, default=0, help="start no new run after this many hours (0 = no limit)")
     s.add_argument("--dry-run", action="store_true")

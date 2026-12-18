@@ -483,6 +483,7 @@ and the same tile census, then evaluates the result:
 pip install datasets
 python train.py suite --plan check      # sparse vs masked, 200 steps, same tiles and seed: curves must match
 python train.py suite --plan first      # + base, LoRA, sparse random / grad / wanda, an lr sweep (~2.5 h)
+python train.py suite --plan round2 --hours 6.5   # seeds 1-2, LoRA lr / rank, density, 50k examples (~6 h)
 python train.py report                  # every run: loss, GSM8K, ms/step, tokens/s, peak memory
 python train.py run --method sparse --select grad --density 0.05 --seed 1    # one run
 ```
@@ -495,3 +496,27 @@ gradient norm per step) and `eval_samples.jsonl` (every question, output and ext
 **Checked on CPU** (tiny model, Triton interpreter, fp32): `sparse` and `masked` give the same loss to 4
 decimals at every step, with the grouped write-back. The interpreter computes bf16 wrongly, so CPU tests
 use `--dtype fp32`; on the GPU, bf16 is covered by the self-test.
+
+
+### First quality runs (RTX 4080 Super, Qwen2.5-1.5B, 20k MetaMathQA examples, 1 epoch, seed 0)
+
+| run | GSM8K % | train ms/step | peak GB | trained params |
+|---|---:|---:|---:|---:|
+| base model, no training | 58.0 | | | |
+| LoRA r=16, lr 2e-4 | **70.4** | 1971 | 7.9 | 18.5 M |
+| sparse 5%, random tiles, lr 1e-4 | 69.5 | 1183 | 8.5 | 65.1 M |
+| sparse 5%, grad tiles, lr 1e-4 | 70.1 | 1179 | 8.5 | 65.1 M |
+| sparse 5%, wanda tiles, lr 1e-4 | 68.8 | 1175 | 8.5 | 65.1 M |
+| sparse 5%, grad tiles, lr 3e-5 / 3e-4 | 69.2 / 67.6 | 1177 / 1180 | 8.5 | 65.1 M |
+
+- **Correctness on the real model:** `sparse` and `masked` (dense dW) from the same seed stay within
+  0.0015 of each other in loss over 200 steps in bf16 (mean difference 0.0003). `masked` takes 1573 ms
+  per step and 10.8 GB, against 1197 ms and 8.5 GB for `sparse`.
+- **Quality:** sparse with grad tiles is within 0.4 points of LoRA, and grad is 0.5 points above random.
+  On 1,319 questions one standard error is about 1.3 points, so none of these gaps is significant
+  yet. `round2` adds two more seeds.
+- **Speed:** these LoRA timings use fp32 adapters under bf16 autocast (the usual training setup),
+  which is slower than the bf16 adapters of the speed runs. Quote speed from the speed runs (sparse
+  0.85-0.88 of LoRA) and quality from here.
+- `padding_share` in these runs counted the prompt tokens as padding. From `round2` on it counts only
+  real padding, and `target_share` gives the share of response tokens.
