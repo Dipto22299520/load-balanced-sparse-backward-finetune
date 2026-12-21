@@ -47,7 +47,8 @@ gradients are exactly right).
 |---|---:|---|
 | [profile_step.py](profile_step.py) | ~2100 | **The core.** Model loading, every training mode, the sparse dW autograd function, the deferred W pass, the tile optimizer, and the timing / profiling sub-commands |
 | [tile_kernels.py](tile_kernels.py) | ~730 | The Triton kernels: per-weight tile dW, grouped tile dW, grouped write-back. Also the auto-tuner and its disk cache |
-| [train.py](train.py) | ~990 | Real training: MetaMathQA → GSM8K, tile selection, fp32 master tiles, evaluation, report |
+| [train.py](train.py) | ~1210 | Real training: MetaMathQA → GSM8K, tile selection, fp32 master tiles, evaluation, report, suites |
+| [colab_train.ipynb](colab_train.ipynb) | — | Runs a `train.py` suite on Google Colab (results on Google Drive, resumable) |
 | [selftest.py](selftest.py) | ~630 | Correctness tests for every mode on a tiny random model (CPU or GPU) |
 | [run_phase0.py](run_phase0.py) | ~250 | One sweep of `profile_step.py step` over modes, plus the wave sweep and the go / no-go report |
 | [run_overnight.py](run_overnight.py) | ~420 | Repeats of the Phase 0 sweep. Also holds shared helpers: CPU pinning, keep-awake, GPU name |
@@ -88,8 +89,8 @@ runners only build command lines and read the JSON files the processes write.
    breakdown, JSON).
 9. [tile_kernels.py](tile_kernels.py) docstring, then [`TileGroup`](tile_kernels.py#L471), then the
    kernels themselves ([`_tile_acc`](tile_kernels.py#L136) is the inner loop).
-10. [train.py](train.py): docstring, then [`setup_method`](train.py#L391),
-    [`MasterTileAdamW`](train.py#L271) and [`train`](train.py#L451).
+10. [train.py](train.py): docstring, then [`setup_method`](train.py#L395),
+    [`MasterTileAdamW`](train.py#L275) and [`train`](train.py#L458).
 11. [selftest.py](selftest.py) docstring: the list of what is verified and how.
 
 ---
@@ -193,24 +194,30 @@ kernel inside `record` / `flush`. They are rare, but they keep the gradients cor
 `profile_step.py` only times steps on random token ids. `train.py` trains on real data with the same
 modes and tiles:
 
-- **Data**: [`train_examples`](train.py#L92) tokenizes prompt + response + EOS. The loss covers
-  only the response tokens. [`micro_batches`](train.py#L112) groups similar lengths;
-  [`collate`](train.py#L126) right-pads to a multiple of 128. With causal attention and right
+- **Data**: [`train_examples`](train.py#L96) tokenizes prompt + response + EOS. The loss covers
+  only the response tokens. [`micro_batches`](train.py#L116) groups similar lengths;
+  [`collate`](train.py#L130) right-pads to a multiple of 128. With causal attention and right
   padding, no real token ever sees a pad, so no attention mask is needed and the pads' dY is zero.
-- **Selection** ([`choose_tiles`](train.py#L234)): `random` (identical draws to
+- **Selection** ([`choose_tiles`](train.py#L238)): `random` (identical draws to
   `attach_block_masks`), `grad` (dW² summed per tile over warm-up batches; a post-accumulate hook keeps
   only one weight's dense dW alive at a time), `wanda` and `magnitude`. The tile count per weight is
   always the same as in the speed runs.
-- **fp32 master tiles** ([`MasterTileAdamW`](train.py#L271)): bf16 cannot represent an update much
+- **fp32 master tiles** ([`MasterTileAdamW`](train.py#L275)): bf16 cannot represent an update much
   smaller than the weight, so it rounds to zero. Masters and AdamW state are fp32. After each step
   they are rounded into bf16 holders, which are scattered into W. `ready()` moves the gradients into
   the masters (call it before clipping).
 - **`masked`** is the reference: it uses the same tiles and optimizer, but takes its gradients from
   autograd's dense dW. `suite --plan check` trains both for 200 steps from the same seed and compares
   the loss curves step by step.
-- **Eval** ([`evaluate_gsm8k`](train.py#L554)): greedy generation on GSM8K test, with the answer
+- **Eval** ([`evaluate_gsm8k`](train.py#L564)): greedy generation on GSM8K test, with the answer
   extracted after "The answer is:".
-  [`plain_linears`](train.py#L438) temporarily restores the plain `nn.Linear.forward` for generation.
+  [`plain_linears`](train.py#L445) temporarily restores the plain `nn.Linear.forward` for generation.
+- **Suites** ([`suite_plan`](train.py#L938), [`cmd_suite`](train.py#L1070)): each run is a child
+  process. With `--skip-done`, [`finished_run`](train.py#L898) skips a run whose configuration already
+  finished on this GPU, so the same command resumes after a stop. A [`BestLr`](train.py#L916) job
+  picks its learning rate when it starts, from the arm's best seed-0 run. The `fair` plan uses this for
+  its seeds 1 and 2. [colab_train.ipynb](colab_train.ipynb) runs a suite on Colab, with the results on
+  Google Drive.
 
 ---
 

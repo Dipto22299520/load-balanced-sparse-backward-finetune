@@ -15,6 +15,7 @@ New to the code? Start with [CODE_GUIDE.md](CODE_GUIDE.md): how the pieces fit t
 | `run_sparse_opt.py` | Next step: how much a tile-sparse optimizer and a sparse dW recover (section 7) |
 | `run_night.py` | An unattended night (7 h): every study above in priority order, then drift rounds (section 7) |
 | `train.py` | Real fine-tuning runs (MetaMathQA, then GSM8K): LoRA against the sparse tiles, tile selection, quality (section 9) |
+| `colab_train.ipynb` | Runs a `train.py` suite on Google Colab, results on Google Drive, resumable after a disconnect (section 9) |
 | `tile_kernels.py` | The Triton tile dW kernels behind `sparse_dw_fused`, `sparse_dw_layer` and `sparse_dw_model` (section 7). Needs Triton |
 | `requirements.txt` | Pinned Python packages (install PyTorch separately, see below) |
 
@@ -462,8 +463,10 @@ Every number above times steps on random token ids. `train.py` trains on real da
 and the same tile census, then evaluates the result:
 
 - **data**: MetaMathQA (the first `--examples` of a fixed shuffle, 20,000 by default), prompt + response
-  + EOS, loss on the response only. Micro-batches of 4 similar-length examples, right-padded to a multiple
-  of 128 tokens, 8 micro-batches per optimizer step (batch 32), 1 epoch, warm-up 3% then cosine.
+  + EOS, loss on the response only. Micro-batches of similar-length examples, right-padded to a multiple
+  of 128 tokens; batch 32 per optimizer step, 1 epoch, warm-up 3% then cosine. Every run below used
+  micro-batches of 2 with 16 per step (`-- --micro-batch 2 --accum 16`; the default is 4 x 8). The `fair`
+  plan sets 2 x 16 itself.
 - **eval**: GSM8K test (1,319 questions), greedy, up to 512 new tokens, the same prompt; the answer is
   the number after "The answer is:" (MetaMathQA's format), else the last number.
 - **methods**: `none` (the base model), `lora` (r=16 on every linear, fp32 adapters under bf16 autocast,
@@ -486,6 +489,7 @@ python train.py suite --plan first      # + base, LoRA, sparse random / grad / w
 python train.py suite --plan round2 --hours 6.5   # seeds 1-2, LoRA lr / rank, density, 50k examples (~6 h)
 python train.py suite --plan llama --hours 6.5    # the main comparison on Llama-3.2-1B, LoRA with bf16 adapters (~5 h)
 python train.py suite --plan llama2 --hours 6.5   # Llama: tuned / parameter-matched LoRA, seeds 3-4, 2% and 10% (~5.5 h)
+python train.py suite --plan fair --hours 6.5 --skip-done   # Llama: every arm at its best lr, 3 seeds, one GPU (~5 h)
 python train.py report                  # every run: loss, GSM8K, ms/step, tokens/s, peak memory
 python train.py run --method sparse --select grad --density 0.05 --seed 1    # one run
 ```
@@ -494,6 +498,18 @@ Output: `results/train/<gpu>/<model>/<timestamp>-<tag>/` with `run.json`, `log.j
 gradient norm per step) and `eval_samples.jsonl` (every question, output and extracted answer), plus
 `results/train/<gpu>/summary.md` from the report. The trained tiles or the adapter go to `checkpoints/`
 (not in git); `python train.py eval --run <run folder>` evaluates one again.
+
+`--skip-done` skips every run whose configuration already finished on this GPU (same `--out`), so the
+same command resumes a stopped suite. In the `fair` plan, the seed 1 and 2 runs of each arm take the lr of
+that arm's best seed-0 run, chosen when they start. Runs cut off before the end are left out of the
+report's tables and listed under them.
+
+**On Google Colab** (or any Linux machine with an Ampere or newer GPU: A100, H100, L4; not T4 / V100):
+open [colab_train.ipynb](colab_train.ipynb) in Colab and *Run all*. It mounts Google Drive, installs the
+pinned packages, runs the suite in the background with `--skip-done` and its results on Drive, and at the
+end writes the report and a zip of the results. Quality numbers from another GPU are comparable (the
+`fair` plan reruns two 4080 results as anchors); its speed numbers are not, and go to their own
+`results/train/<gpu>/` folder.
 
 **Checked on CPU** (tiny model, Triton interpreter, fp32): `sparse` and `masked` give the same loss to 4
 decimals at every step, with the grouped write-back. The interpreter computes bf16 wrongly, so CPU tests

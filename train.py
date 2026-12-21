@@ -10,7 +10,11 @@ tile census (the density of every weight's B x B tiles).
   python train.py run --method lora
   python train.py run --method none                                     # the base model, no training
   python train.py suite --plan first                                    # the first quality study (~2.5 h)
+  python train.py suite --plan fair --hours 6.5 --skip-done             # again after a stop: skips finished runs
   python train.py report                                                # every run so far, one table
+
+Google Colab (or any Linux machine with an Ampere or newer GPU): colab_train.ipynb runs a suite there, with
+the results on Google Drive so that a disconnect loses at most the run in progress.
   python train.py compare <run dir A> <run dir B>                       # loss curves step by step
   python train.py eval --run <run dir>                                  # evaluate a saved run again
 
@@ -636,6 +640,26 @@ def pin(args):
     return None
 
 
+def need_bf16_gpu(cap, name):
+    """Stop on a GPU without bf16 tensor cores (before Ampere: T4, V100, P100): bf16 training and the bf16
+    Triton tile kernels need compute capability 8.0 or newer."""
+    if cap is not None and tuple(cap) < (8, 0):
+        raise SystemExit(f"{name} (compute capability {cap[0]}.{cap[1]}) has no bf16 tensor cores; train.py needs an "
+                         "Ampere or newer GPU (A100, L4, H100, RTX 30/40/50 series). On Colab: Runtime > Change "
+                         "runtime type > A100 or L4.")
+
+
+def gpu_capability():
+    """(major, minor) of GPU 0 from nvidia-smi, without starting CUDA in this process; None if unknown."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"], capture_output=True,
+                             text=True, timeout=30).stdout.split()
+        major, minor = out[0].split(".")
+        return int(major), int(minor)
+    except Exception:
+        return None
+
+
 def apply_checkpoint(model, ck, device):
     """sparse / masked: write the saved tiles into W."""
     data = torch.load(os.path.join(ck, "tiles.pt"), map_location="cpu")
@@ -652,6 +676,8 @@ def cmd_run(args):
     if args.lr is None:
         args.lr = DEFAULT_LR[args.method]
     device = ps.get_device()
+    if device.type == "cuda" and args.dtype == "bf16":
+        need_bf16_gpu(torch.cuda.get_device_capability(device), torch.cuda.get_device_name(device))
     pinned = pin(args)
     ro.keep_awake()
     gpu = ro.gpu_name() if device.type == "cuda" else "cpu"
@@ -785,6 +811,12 @@ def cmd_report(args):
     if not runs:
         raise SystemExit(f"no runs under {args.out}")
     runs.sort(key=lambda r: r["name"])
+    # stopped before the end (a disconnect, a crash): not in the tables, listed at the end
+    def finished(r):
+        return "eval" in r if r["config"].get("eval_limit", 0) >= 0 else "train" in r
+
+    unfinished = [r for r in runs if not finished(r)]
+    runs = [r for r in runs if finished(r)]
     lines = ["# Training runs", "", "Accuracy: GSM8K test, greedy, MetaMathQA prompt. Loss: mean over the last 10% "
              "of steps. Speed: median of the logged windows after the first 10% of steps.", ""]
     head = ("| model | method | select | density | lr | seed | examples | steps | loss | GSM8K % | ms/step | "
@@ -830,6 +862,9 @@ def cmd_report(args):
             if c:
                 lines.append(f"| {m.split('/')[-1]} | {tag} | {c['steps']} | {c['max_abs']:.4f} | {100 * c['max_rel']:.2f}% | "
                              f"{c['mean_abs']:.4f} | {c['final_a']:.4f} | {c['final_b']:.4f} |")
+    if unfinished:
+        lines += ["", f"Unfinished runs, not in the tables ({len(unfinished)}): "
+                  + ", ".join(r["name"] for r in unfinished)]
     md = "\n".join(lines) + "\n"
     path = os.path.join(args.out, "summary.md")
     with open(path, "w", encoding="utf-8") as f:
@@ -842,6 +877,63 @@ def cmd_report(args):
 # ----------------------------------------------------------------------------
 # suite: several runs, one after another
 # ----------------------------------------------------------------------------
+
+# two runs with equal values here train and evaluate the same thing (the kernel, the write-back, pinning and the
+# output folders change only the speed, or where the files go)
+SAME_RUN = ("model", "tiny", "method", "select", "density", "block", "select_batches", "lora_r", "lora_dtype", "lr",
+            "weight_decay", "warmup", "clip", "epochs", "max_steps", "micro_batch", "accum", "max_len", "dtype", "seed",
+            "examples", "train_data", "eval_data", "eval_limit", "max_new_tokens", "tag")
+
+
+def run_config(a):
+    """The configuration `train.py run <a>` would use."""
+    ns = make_parser()[1].parse_args(a)
+    if ns.lr is None:
+        ns.lr = DEFAULT_LR[ns.method]
+    if ns.eval_limit is None:
+        ns.eval_limit = 0
+    return vars(ns)
+
+
+def finished_run(gdir, a):
+    """A finished run under gdir (one GPU's results) with the configuration of `train.py run <a>`, or None.
+    Finished: evaluated, or trained if it evaluates nothing (--eval-limit -1)."""
+    want = run_config(a)
+    for dp, _, files in os.walk(gdir):
+        if "run.json" not in files:
+            continue
+        try:
+            with open(os.path.join(dp, "run.json"), encoding="utf-8") as f:
+                r = json.load(f)
+        except (OSError, ValueError):
+            continue
+        c = r.get("config", {})
+        if all(c[k] == want[k] for k in SAME_RUN if k in c) and ("eval" in r if want["eval_limit"] >= 0 else "train" in r):
+            return r
+    return None
+
+
+class BestLr:
+    """A suite job whose learning rate is chosen when it starts: the lr of the best finished seed-0 run among
+    `lrs` on this GPU (the first lr if none has finished). suite_plan fills in pre / post (the common and extra
+    arguments of every job)."""
+
+    def __init__(self, base, lrs, more):
+        self.base, self.lrs, self.more, self.pre, self.post = base, lrs, more, [], []
+
+    def args(self, lr, seed0=False):
+        return self.pre + self.base + ["--lr", lr] + ([] if seed0 else self.more) + self.post
+
+    def choose(self, find):
+        acc = {}
+        for lr in self.lrs:
+            r = find(self.args(lr, seed0=True))
+            if r and r.get("eval"):
+                acc[lr] = r["eval"]["accuracy"]
+        best = max(self.lrs, key=lambda lr: acc.get(lr, -1.0))          # ties, and nothing finished: the first
+        seen = ", ".join(f"lr {lr} {acc[lr]}%" if lr in acc else f"lr {lr} not finished" for lr in self.lrs)
+        return self.args(best), f"lr {best} (seed 0 on GSM8K: {seen})"
+
 
 def suite_plan(plan, args):
     common = ["--model", args.model, "--examples", str(args.examples)] + (["--tiny", "--tokenizer", args.tokenizer]
@@ -939,13 +1031,40 @@ def suite_plan(plan, args):
                      (f"llama_sparse_grad_d0.1_s{sd}", grad + ["--density", "0.1", "--seed", sd])]
         # 6. 50k examples, grad (random and LoRA ran in `llama`)
         jobs.append(("llama_sparse_grad_50k", grad + ["--examples", "50000"]))
+    if plan == "fair":
+        # Llama-3.2-1B, after `llama2`: every arm at a tuned lr, all on one GPU, 3 seeds each. In `llama2` LoRA r16
+        # was best at the largest lr tried (1e-3), and LoRA r64 and sparse 5% / 2% ran at one lr only.
+        #   1. the correctness pair (the GPU or its software may be new) and two `llama2` results again (anchors:
+        #      does this GPU reproduce the 4080's numbers?)
+        #   2. lr sweep at seed 0, upward from `llama2`'s lrs
+        #   3. seeds 1 and 2 of every arm, at the lr of its best seed-0 run in 1-2 on this GPU (all of seed 1 first)
+        # On another GPU, run with --skip-done: after a disconnect the same command goes on where it stopped.
+        L = ["--model", "meta-llama/Llama-3.2-1B", "--micro-batch", "2", "--accum", "16"]     # as every 4080 run
+        lora, grad = L + ["--method", "lora"], L + ["--method", "sparse", "--select", "grad"]
+        for m in ("masked", "sparse"):
+            jobs.append((f"llama_check_{m}", L + ["--method", m, "--select", "random", "--density", "0.05",
+                                                   "--tag", "check"] + check))
+        jobs += [("llama_lora_lr1e-3", lora + ["--lr", "1e-3"]),                                   # 4080: 32.73 +- 0.45
+                 ("llama_sparse_grad_d0.1_lr2e-4", grad + ["--density", "0.1", "--lr", "2e-4"])]  # 4080: 35.00 +- 0.43
+        arms = [("llama_lora", lora, ["1e-3", "2e-3"]),                                 # 4080 r16: 5e-4 30.96, 2e-4 27.46
+                ("llama_lora_r64", lora + ["--lora-r", "64"], ["5e-4", "1e-3"]),        # 4080: 2e-4 32.30
+                ("llama_sparse_grad_d0.05", grad + ["--density", "0.05"], ["2e-4", "5e-4"]),   # 4080: 1e-4 30.52
+                ("llama_sparse_grad_d0.02", grad + ["--density", "0.02"], ["2e-4", "5e-4"])]   # 4080: 1e-4 24.94
+        jobs += [(f"{n}_lr{lr}", base + ["--lr", lr]) for n, base, lrs in arms for lr in lrs
+                 if (n, lr) != ("llama_lora", "1e-3")]                                  # an anchor already
+        for sd in ("1", "2"):
+            jobs += [(f"{n}_best_s{sd}", BestLr(base, lrs, ["--seed", sd])) for n, base, lrs in arms]
+            jobs.append((f"llama_sparse_grad_d0.1_lr2e-4_s{sd}", grad + ["--density", "0.1", "--lr", "2e-4", "--seed", sd]))
     if plan == "smoke":
         jobs = [(f"check_{m}", ["--method", m, "--select", "random", "--density", "0.05", "--tag", "check",
                                 "--max-steps", "6", "--eval-limit", "-1", "--no-save"]) for m in ("masked", "sparse")]
         jobs += [("sparse_grad", ["--method", "sparse", "--select", "grad", "--max-steps", "4", "--select-batches", "2",
                                   "--eval-limit", "4", "--max-new-tokens", "8"]),
                  ("base", ["--method", "none", "--eval-limit", "4", "--max-new-tokens", "8"])]
-    return [(n, common + a + args.extra) for n, a in jobs]
+    for _, a in jobs:
+        if isinstance(a, BestLr):
+            a.pre, a.post = common, args.extra
+    return [(n, a if isinstance(a, BestLr) else common + a + args.extra) for n, a in jobs]
 
 
 def cmd_suite(args):
@@ -954,24 +1073,41 @@ def cmd_suite(args):
         raise SystemExit(f"unknown plan {args.plan}")
     if args.dry_run:
         for n, a in jobs:
-            print(f"{n:<22} python train.py run {' '.join(a)}")
+            if isinstance(a, BestLr):
+                print(f"{n:<34} python train.py run {' '.join(a.args('<lr>'))}   "
+                      f"(lr: best seed-0 run of {', '.join(a.lrs)})")
+            else:
+                print(f"{n:<34} python train.py run {' '.join(a)}")
         return 0
+    if torch.cuda.is_available() and "fp32" not in args.extra:
+        need_bf16_gpu(gpu_capability(), ro.gpu_name())
+    gdir = os.path.join(args.out, rp.slug(ro.gpu_name() if torch.cuda.is_available() else "cpu"))
     pinned = pin(args)                       # children inherit the affinity
     ro.keep_awake()
-    print(f">>> suite {args.plan}: {len(jobs)} runs" + (f" | pinned to {pinned}" if pinned else ""), flush=True)
-    t0, done = time.time(), []
+    print(f">>> suite {args.plan}: {len(jobs)} runs -> {gdir}" + (f" | pinned to {pinned}" if pinned else ""), flush=True)
+    t0, done, skipped = time.time(), [], []
     for i, (n, a) in enumerate(jobs, 1):
         if args.hours and time.time() - t0 > args.hours * 3600:
             print(f"time budget of {args.hours} h used up: {len(jobs) - i + 1} runs not started", flush=True)
             break
+        if isinstance(a, BestLr):
+            a, why = a.choose(lambda x: finished_run(gdir, x))
+            print(f"\n{n}: {why}", flush=True)
+        if args.skip_done:
+            r = finished_run(gdir, a)
+            if r:
+                print(f"=== [{i}/{len(jobs)}] {n}: finished before ({r['name']}), skipped", flush=True)
+                skipped.append(n)
+                continue
         print(f"\n=== [{i}/{len(jobs)}] {n} ({(time.time() - t0) / 60:.0f} min so far)", flush=True)
         t = time.time()
         code = subprocess.call([sys.executable, os.path.join(HERE, "train.py"), "run", "--out", args.out, "--pin", "off"] + a,
                                cwd=HERE)
         done.append((n, code, (time.time() - t) / 60))
         print(f"=== {n}: exit {code}, {(time.time() - t) / 60:.1f} min", flush=True)
-    print("\n" + "\n".join(f"{n:<22} exit {c}  {m:5.1f} min" for n, c, m in done), flush=True)
-    gdir = os.path.join(args.out, rp.slug(ro.gpu_name() if torch.cuda.is_available() else "cpu"))
+    print("\n" + "\n".join(f"{n:<34} exit {c}  {m:5.1f} min" for n, c, m in done), flush=True)
+    if skipped:
+        print(f"skipped, finished before: {len(skipped)} runs", flush=True)
     if os.path.isdir(gdir):
         cmd_report(argparse.Namespace(out=gdir))
     return 0 if all(c == 0 for _, c, _ in done) else 1
@@ -991,7 +1127,8 @@ def add_common(p):
                    help="auto: on a hybrid Intel CPU (Windows), run on the performance cores")
 
 
-def main():
+def make_parser():
+    """The command line parser, and its `run` sub-parser (the suite reads a job's configuration with it)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -1042,9 +1179,12 @@ def main():
 
     s = sub.add_parser("suite", help="several runs one after another, then the report")
     add_common(s)
-    s.add_argument("--plan", default="first", choices=["check", "first", "round2", "llama", "llama2", "seeds", "density", "smoke"])
+    s.add_argument("--plan", default="first",
+                   choices=["check", "first", "round2", "llama", "llama2", "fair", "seeds", "density", "smoke"])
     s.add_argument("--check-steps", type=int, default=200, help="optimizer steps of the correctness pair")
     s.add_argument("--hours", type=float, default=0, help="start no new run after this many hours (0 = no limit)")
+    s.add_argument("--skip-done", action="store_true",
+                   help="skip a run whose configuration finished before on this GPU (under --out): resumes a stopped suite")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("extra", nargs=argparse.REMAINDER, help="after --: passed to every run")
     s.set_defaults(func=cmd_suite)
@@ -1057,8 +1197,11 @@ def main():
     p = sub.add_parser("report", help="one table of every run")
     p.add_argument("--out", default=os.path.join(HERE, "results", "train"))
     p.set_defaults(func=cmd_report)
+    return ap, r
 
-    args = ap.parse_args()
+
+def main():
+    args = make_parser()[0].parse_args()
     if getattr(args, "eval_limit", None) is None and args.cmd == "run":
         args.eval_limit = 0
     if args.cmd == "suite":
