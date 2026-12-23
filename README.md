@@ -559,8 +559,9 @@ use `--dtype fp32`; on the GPU, bf16 is covered by the self-test.
   weaker math model, and times LoRA with bf16 adapters (`--lora-dtype bf16`, the speed runs' setting).
 
 
-### Llama-3.2-1B: sparse beats LoRA r16
+### Llama-3.2-1B, first round (`llama`): sparse ahead of an untuned LoRA r16
 
+Superseded by the tuned rounds below: once LoRA's lr and rank are tuned, the lead disappears.
 The base model scores 3.2%. Training: 20k examples, 1 epoch, 5% tiles unless noted.
 
 | run | GSM8K % | ms/step | peak GB | trained params |
@@ -585,3 +586,51 @@ The base model scores 3.2%. Training: 20k examples, 1 epoch, 5% tiles unless not
   less memory than LoRA but scores far lower, and LoRA ran at one lr. `llama2` adds a tuned and
   parameter-matched LoRA (lr sweep, r64), seeds 3-4, and 2% / 10% tiles.
 - Qwen at 20% needs a lower lr: 69.9% at 3e-5 against 67.5% at 1e-4.
+
+### Llama-3.2-1B, tuned (`llama2` and `fair`): sparse matches tuned LoRA, at ~0.72x the step time
+
+`llama2` (RTX 4080 Super) swept LoRA's lr and rank and added seeds. `fair` (an NVIDIA L4 on Google
+Colab, [colab_train.ipynb](colab_train.ipynb)) then tuned every arm's lr and ran 3 seeds of each arm
+at its best lr, all on the one GPU. Micro-batch 2 x 16 throughout.
+
+**`fair`, L4, 3 seeds per arm at its best lr** (`results/train/l4/`):
+
+| arm | lr | GSM8K % | trained params | peak GB | ms/step (L4) |
+|---|---|---:|---:|---:|---:|
+| LoRA r16 | 1e-3 | 32.50 ± 1.41 | 11.3 M | 5.76 | 2199 |
+| LoRA r64 | 5e-4 | **34.72 ± 0.50** | 45.1 M | 6.37 | 2197 |
+| sparse grad 2% | 5e-4 | 31.72 ± 0.77 | 18.9 M | 5.68 | 1556 |
+| sparse grad 5% | 5e-4 | 33.08 ± 0.44 | 48.5 M | 6.24 | 1590 |
+| sparse grad 10% | 2e-4 | 34.17 ± 1.29 | 97.0 M | 7.16 | 1633 |
+
+**lr sweeps** (GSM8K %, seed 0 unless a mean is given; 4080 = `llama2`, L4 = `fair`):
+
+| arm | lr: score |
+|---|---|
+| LoRA r16 | 1e-4: 23.65 · 2e-4: 27.46 ± 1.23 (5 seeds) · 5e-4: 30.96 ± 1.12 · **1e-3: 32.73 ± 0.45** (4080) · 2e-3: 26.0 (L4) |
+| LoRA r64 | 2e-4: 32.30 ± 0.31 (4080) · **5e-4: 35.18** · 1e-3: 31.16 (L4) |
+| sparse grad 10% | 5e-5: 30.1 · 1e-4: 33.33 ± 1.78 · **2e-4: 35.00 ± 0.43** · 3e-4: 31.92 (4080) |
+| sparse grad 5% | 1e-4: 30.52 ± 1.33 (5 seeds, 4080) · 2e-4: 32.75 · **5e-4: 32.83** (L4) |
+| sparse grad 2% | 1e-4: 24.94 (4080) · 2e-4: 28.58 · **5e-4: 31.39** (L4): still rising, not bracketed |
+
+- **Best against best: a tie.** LoRA r64 34.72 ± 0.50 against sparse 10% 34.17 ± 1.29. Sparse takes
+  0.74x LoRA's step time (1633 vs 2197 ms on the L4; 845 vs 1227 ms on the 4080 for LoRA r16) and
+  0.8 GB more memory.
+- **Same trained-parameter count: LoRA wins.** LoRA r64 (45 M) beats sparse 5% (48 M) by 1.6 points
+  (t ~ 4 over 3 seeds). At the same memory, LoRA r16 and sparse 2% tie (32.5 against 31.7).
+- **Against LoRA r16** (the usual rank) sparse 10% leads: +1.7 on the L4 alone (not significant), and
+  +2.0 over 6 seeds pooled from both GPUs (34.58 against 32.61).
+- **Tuning mattered for both sides.** LoRA r16 went from 27.5 to 32.7, sparse 5% from 30.5 to 33.1 and
+  sparse 2% from 24.9 to 31.7. Every sweep has a worse lr on both sides of its best except sparse 2%.
+- **Tile selection:** grad against random at 5% over 5 seeds (4080): +0.45, +1.6, +2.0, +0.15, -0.6, so
+  30.52 against 29.80, not significant. Grad against random at 2%: 24.9 against 23.4 (1 seed).
+- **More data (50k examples, 4080, seed 0):** sparse grad 10% at 2e-4 reaches 40.79, sparse grad 5% at
+  1e-4 37.83, sparse random 5% 35.63, LoRA r16 at 1e-3 38.36 and at 2e-4 34.5.
+- **Two GPUs agree.** Same settings on the 4080 and the L4: LoRA r16 at 1e-3 32.73 ± 0.45 against
+  32.50 ± 1.41, sparse 10% at 2e-4 35.00 ± 0.43 against 34.17 ± 1.29. Training is identical to the
+  third decimal of the loss (608 steps; final loss 0.305 against 0.305, 0.299 against 0.298), while
+  GSM8K at the same seed moves by up to ~1 point (cuDNN against flash attention, greedy decoding).
+  The sparse/masked correctness pair agrees on the L4 too (max loss difference 0.0015), and the
+  self-test passes there (15 of 15).
+- The L4's step times come from a shared cloud machine and are not used for speed claims; the ratios
+  agree with the 4080's.
