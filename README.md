@@ -499,6 +499,33 @@ gradient norm per step) and `eval_samples.jsonl` (every question, output and ext
 `results/train/<gpu>/summary.md` from the report. The trained tiles or the adapter go to `checkpoints/`
 (not in git); `python train.py eval --run <run folder>` evaluates one again.
 
+**Three plans for the open questions** (Llama-3.2-1B; each resumes with `--skip-done`):
+
+```bash
+python train.py suite --plan speed                       # ~1 h: is the LoRA speed baseline fair?
+python train.py suite --plan dense --hours 7 --skip-done   # 20-30% tiles against LoRA r128 / r256
+python train.py suite --plan budget --hours 8 --skip-done  # the same wall-clock time for every arm
+```
+
+| Plan | Question | Runs |
+|---|---|---|
+| `speed` | How much of sparse's lead over LoRA is peft's per-layer overhead, and what do the Triton kernels add over a gather-based tile dW (how SMT-style code computes sub-matrix gradients)? | 80 steps each, no evaluation, at micro-batch 2 x 16 and 4 x 8: LoRA with `--lora-impl peft` / `lean` and fp32 / bf16 adapters; sparse at 5 / 10 / 20% with `--kernel model` / `cublas`. Then one full run of lean LoRA per adapter dtype, to check its GSM8K score against peft's. |
+| `dense` | Does quality keep rising past 10% tiles, where the kernels matter most, and does it beat a LoRA with as many trained parameters? | lr sweep at seed 0, then seeds 1 and 2 at the best lr: sparse grad 20% and 30%, LoRA r128 (~10% tiles' parameters) and r256 (~20%). |
+| `budget` | Sparse takes less time per step. With the same wall-clock time, does the tie with tuned LoRA become a lead? | 10 and 20 minutes (`--time-budget`), 3 seeds, 100k examples: lean LoRA r16 and r64, sparse grad 5% and 10%, each at its best lr from `fair`. |
+
+- `--lora-impl lean` uses `profile_step.LeanLoRALinear`: the same adapters, initialisation and scaling as peft,
+  computed as three matmuls and one scaled add per linear. On the tiny model its logits and adapter gradients
+  equal peft's exactly. `python profile_step.py step --mode lora --lora-impl lean --tag lean` times it on
+  random tokens. Quote sparse's speed against the faster of the two LoRAs.
+- `--time-budget M` trains for M minutes instead of a number of steps. Warm-up and the cosine decay follow the
+  elapsed share of the budget, the GPU is synchronized once per optimizer step, and the budget includes the
+  kernels' first-use tuning (cached on disk after the first run; tile selection is timed apart as
+  `select_seconds`). `log.jsonl` records `elapsed_s` per window. The learning rates come from step-based
+  runs of 608 steps, so the longer budget may favour a lower one: check before drawing conclusions.
+- Not yet run on a GPU: these plans were checked on the CPU with the tiny model only (step-based runs give
+  the same loss curves as before the change). 30% tiles has not been tried on 16 GB; if it does not fit, the
+  suite reports the failure and goes on.
+
 `--skip-done` skips every run whose configuration already finished on this GPU (same `--out`), so the
 same command resumes a stopped suite. In the `fair` plan, the seed 1 and 2 runs of each arm take the lr of
 that arm's best seed-0 run, chosen when they start. Runs cut off before the end are left out of the

@@ -11,6 +11,9 @@ tile census (the density of every weight's B x B tiles).
   python train.py run --method none                                     # the base model, no training
   python train.py suite --plan first                                    # the first quality study (~2.5 h)
   python train.py suite --plan fair --hours 6.5 --skip-done             # again after a stop: skips finished runs
+  python train.py suite --plan speed                                    # is the LoRA speed baseline fair? (~1 h)
+  python train.py suite --plan dense --hours 7 --skip-done              # 20-30% tiles against LoRA r128 / r256
+  python train.py suite --plan budget --hours 8 --skip-done             # the same wall-clock time for every arm
   python train.py report                                                # every run so far, one table
 
 Google Colab (or any Linux machine with an Ampere or newer GPU): colab_train.ipynb runs a suite there, with
@@ -20,7 +23,9 @@ the results on Google Drive so that a disconnect loses at most the run in progre
 
 Methods:
   none     no training: the base model's GSM8K score with the same prompt (the floor)
-  lora     LoRA r=16 on every linear of the decoder (peft), fp32 adapters under bf16 autocast
+  lora     LoRA r=16 on every linear of the decoder (peft), fp32 adapters under bf16 autocast.
+           --lora-impl lean: the same adapters as profile_step.LeanLoRALinear (three matmuls and an add per
+           linear, none of peft's per-layer overhead): the LoRA speed baseline a reviewer would ask for.
   sparse   ours: the active tiles of every decoder linear, trained with frozen weights and the tile dW
            kernels (--kernel model: one grouped launch per backward). AdamW on fp32 master tiles.
   masked   the reference: autograd's dense dW, then only the active tiles are kept. Same tiles, same
@@ -40,6 +45,12 @@ Batches: examples are tokenized as prompt + response + EOS; only the response is
 batches hold examples of similar length, right-padded to a multiple of 128 tokens (so the tuned
 kernels see at most max_len/128 token counts). Right padding needs no attention mask: in causal
 attention no real token sees a pad, and pads carry no loss, so their dY is zero.
+
+--time-budget M trains for M minutes of wall-clock time instead of a number of steps: warm-up and the
+cosine decay follow the elapsed share of the budget, and the GPU is synchronized once per optimizer step so
+that the clock is exact. The budget covers the whole training loop, the kernels' first-use tuning included
+(tile selection, before the loop, is reported apart as select_seconds). Use it with more --examples than
+the fastest arm can reach, so that no arm starts a second epoch.
 
 Output: results/train/<gpu>/<model>/<timestamp>-<tag>/
   run.json         configuration, training summary (loss, step time, tokens/s, peak memory), GSM8K score
@@ -392,6 +403,20 @@ def lr_at(step, total, base, warmup):
     return base * 0.5 * (1 + math.cos(math.pi * min(1.0, p)))
 
 
+def lr_at_time(p, base, warmup):
+    """lr_at for --time-budget: p is the elapsed share of the budget, warmup the warm-up share."""
+    if p < warmup:
+        return base * max(p / warmup, 0.05)
+    return base * 0.5 * (1 + math.cos(math.pi * min(1.0, (p - warmup) / max(1e-9, 1 - warmup))))
+
+
+def lean_lora_dtype(args, model, device):
+    """fp32 adapters need autocast_ctx's bf16 autocast (CUDA); otherwise the adapters take the model's dtype."""
+    if getattr(args, "lora_dtype", "fp32") == "fp32" and device.type == "cuda":
+        return torch.float32
+    return next(model.parameters()).dtype
+
+
 def setup_method(model, args, examples, pad_id, device):
     """Returns (model, optimizer, info, names)."""
     for p in model.parameters():
@@ -402,6 +427,12 @@ def setup_method(model, args, examples, pad_id, device):
         kw["fused"] = True
     if args.method == "none":
         return model, None, info, names
+    if args.method == "lora" and getattr(args, "lora_impl", "peft") == "lean":
+        torch.manual_seed(args.seed)
+        params = ps.attach_lean_lora(model, args.lora_r, lean_lora_dtype(args, model, device))
+        info.update(params_trained=sum(p.numel() for p in params), adapter_dtype=str(params[0].dtype), lora_impl="lean")
+        maybe_grad_ckpt(model, args)
+        return model, PlainAdamW(params, **kw), info, names
     if args.method == "lora":
         from peft import LoraConfig, get_peft_model
         torch.manual_seed(args.seed)
@@ -414,6 +445,7 @@ def setup_method(model, args, examples, pad_id, device):
         params = [p for p in model.parameters() if p.requires_grad]
         info["params_trained"] = sum(p.numel() for p in params)
         info["adapter_dtype"] = str(params[0].dtype)
+        info["lora_impl"] = "peft"
         maybe_grad_ckpt(model, args)
         return model, PlainAdamW(params, **kw), info, names
 
@@ -458,7 +490,8 @@ def plain_linears(model):
 def train(model, opt, examples, pad_id, args, device, log_path):
     mb, accum = args.micro_batch, args.accum
     per_epoch = len(micro_batches(examples, mb, args.seed, 0)) // accum
-    total = args.max_steps or per_epoch * args.epochs
+    budget = 60.0 * (getattr(args, "time_budget", 0) or 0)          # seconds of wall-clock time; 0: count steps
+    total = 0 if budget else args.max_steps or per_epoch * args.epochs
     warmup = max(1, round(args.warmup * total))
     ctx = autocast_ctx(args, device)
     cuda = device.type == "cuda"
@@ -474,15 +507,47 @@ def train(model, opt, examples, pad_id, args, device, log_path):
 
     it = stream()
     from tqdm import tqdm
-    bar = tqdm(total=total, desc=f"train {args.method}", unit="step", dynamic_ncols=True)
+    bar = tqdm(total=round(budget) if budget else total, desc=f"train {args.method}", unit="s" if budget else "step",
+               dynamic_ncols=True)
     pending, windows, real_tokens, all_tokens, text_tokens = [], [], 0, 0, 0
     t_win, tok_win, steps_win = time.perf_counter(), 0, 0
     t0 = time.perf_counter()
     log = open(log_path, "w", encoding="utf-8")
     model.train()
+
+    def flush():
+        nonlocal pending, t_win, tok_win, steps_win
+        vals = torch.stack([torch.stack([lo.float(), gn.float()]) for _, _, lo, gn in pending]).tolist()
+        now = time.perf_counter()                               # tolist() synchronized
+        dt = now - t_win
+        last = pending[-1][0]
+        win = {"step": last + 1, "ms_per_step": 1000 * dt / steps_win, "target_tok_s": tok_win / dt,
+               "elapsed_s": now - t0}
+        windows.append(win)
+        for (s, l_, _, _), (lo, gn) in zip(pending, vals):
+            rec = {"step": s + 1, "loss": round(lo, 5), "lr": l_, "grad_norm": round(gn, 4)}
+            if s == last:
+                rec.update({k: round(v, 2) for k, v in win.items() if k != "step"})
+            log.write(json.dumps(rec) + "\n")
+        log.flush()
+        bar.update(min(round(now - t0), bar.total) - bar.n if budget else steps_win)
+        bar.set_postfix_str(f"loss {vals[-1][0]:.3f}  {win['ms_per_step']:.0f} ms/step")
+        pending, t_win, tok_win, steps_win = [], time.perf_counter(), 0, 0
+
+    step = 0
     try:
-        for step in range(total):
-            lr = lr_at(step, total, args.lr, warmup)
+        while True:
+            if budget:
+                if cuda:
+                    torch.cuda.synchronize()                    # the clock counts finished work only
+                elapsed = time.perf_counter() - t0
+                if elapsed >= budget:
+                    break
+                lr = lr_at_time(elapsed / budget, args.lr, args.warmup)
+            else:
+                if step >= total:
+                    break
+                lr = lr_at(step, total, args.lr, warmup)
             for g in opt.param_groups:
                 g["lr"] = lr
             id_lists = [next(it) for _ in range(accum)]
@@ -504,30 +569,26 @@ def train(model, opt, examples, pad_id, args, device, log_path):
             opt.zero_grad()
             pending.append((step, lr, loss_sum / n_tgt, gnorm))
             steps_win += 1
-            if (step + 1) % args.log_every == 0 or step + 1 == total:
-                vals = torch.stack([torch.stack([lo.float(), gn.float()]) for _, _, lo, gn in pending]).tolist()
-                dt = time.perf_counter() - t_win                    # tolist() synchronized
-                win = {"step": step + 1, "ms_per_step": 1000 * dt / steps_win, "target_tok_s": tok_win / dt}
-                windows.append(win)
-                for (s, l_, _, _), (lo, gn) in zip(pending, vals):
-                    rec = {"step": s + 1, "loss": round(lo, 5), "lr": l_, "grad_norm": round(gn, 4)}
-                    if s == step:
-                        rec.update({k: round(v, 2) for k, v in win.items() if k != "step"})
-                    log.write(json.dumps(rec) + "\n")
-                log.flush()
-                bar.update(steps_win)
-                bar.set_postfix_str(f"loss {vals[-1][0]:.3f}  {win['ms_per_step']:.0f} ms/step")
-                pending, t_win, tok_win, steps_win = [], time.perf_counter(), 0, 0
+            step += 1
+            if step % args.log_every == 0:
+                flush()
+        if pending:
+            flush()
     finally:
         log.close()
         bar.close()
+    if not step:
+        raise SystemExit("no optimizer step ran (--time-budget too short?)")
+    total = step
     seconds = time.perf_counter() - t0
     losses = [json.loads(line)["loss"] for line in open(log_path, encoding="utf-8")]
     tail = losses[-max(1, len(losses) // 10):]
     steady = [w for w in windows if w["step"] > max(20, total // 10)] or windows   # skip the kernel tuning
     ms = sorted(w["ms_per_step"] for w in steady)
     tps = sorted(w["target_tok_s"] for w in steady)
-    return {"steps": total, "steps_per_epoch": per_epoch, "warmup_steps": warmup, "seconds": round(seconds, 1),
+    return {"steps": total, "steps_per_epoch": per_epoch, "warmup_steps": None if budget else warmup,
+            "time_budget_min": budget / 60 or None, "epochs_seen": round(total / max(1, per_epoch), 3),
+            "seconds": round(seconds, 1),
             "loss_first": losses[0], "loss_final": round(sum(tail) / len(tail), 4),
             "step_ms_median": round(ms[len(ms) // 2], 1), "target_tokens_per_s": round(tps[len(tps) // 2], 1),
             "target_tokens": real_tokens, "text_tokens": text_tokens, "padded_tokens": all_tokens,
@@ -622,9 +683,12 @@ def run_tag(args):
     if args.method in ("sparse", "masked"):
         t += f"-{args.select}-d{args.density:g}"
     if args.method == "lora":
-        t += f"-r{args.lora_r}" + ("-bf16" if getattr(args, "lora_dtype", "fp32") == "bf16" else "")
+        t += (f"-r{args.lora_r}" + ("-lean" if getattr(args, "lora_impl", "peft") == "lean" else "")
+              + ("-bf16" if getattr(args, "lora_dtype", "fp32") == "bf16" else ""))
     if args.method != "none":
         t += f"-lr{args.lr:g}-s{args.seed}"
+        if getattr(args, "time_budget", 0):
+            t += f"-t{args.time_budget:g}m"
     return t + (f"-{args.tag}" if args.tag else "")
 
 
@@ -726,6 +790,8 @@ def cmd_run(args):
             os.makedirs(ck, exist_ok=True)
             if isinstance(opt, MasterTileAdamW):
                 torch.save(opt.state_dict_tiles(names), os.path.join(ck, "tiles.pt"))
+            elif info.get("lora_impl") == "lean":
+                torch.save(ps.lean_lora_state(model), os.path.join(ck, "lean_lora.pt"))
             else:
                 model.save_pretrained(ck)
             result["checkpoint"] = os.path.relpath(ck, HERE)
@@ -756,6 +822,9 @@ def cmd_eval(args):
     ck = os.path.join(HERE, result["checkpoint"]) if result.get("checkpoint") else None
     if cfg.method in ("sparse", "masked"):
         apply_checkpoint(model, ck, device)
+    elif cfg.method == "lora" and getattr(cfg, "lora_impl", "peft") == "lean":
+        ps.attach_lean_lora(model, cfg.lora_r, lean_lora_dtype(cfg, model, device))
+        ps.load_lean_lora_state(model, torch.load(os.path.join(ck, "lean_lora.pt"), map_location="cpu"))
     elif cfg.method == "lora":
         from peft import PeftModel
         model = PeftModel.from_pretrained(model, ck)
@@ -828,8 +897,12 @@ def cmd_report(args):
         sel = c["select"] if c["method"] in ("sparse", "masked") else ""
         dens = f"{c['density']:g}" if sel else ""
         lr = f"{c['lr']:g}" if c["method"] != "none" else ""
-        meth = (f"lora r{c['lora_r']}" + (" bf16" if c.get("lora_dtype") == "bf16" else "")
-                if c["method"] == "lora" else c["method"])
+        meth = (f"lora r{c['lora_r']}" + (" lean" if c.get("lora_impl") == "lean" else "")
+                + (" bf16" if c.get("lora_dtype") == "bf16" else "") if c["method"] == "lora" else c["method"])
+        if c["method"] == "sparse" and c.get("kernel", "model") != "model":
+            meth += f" ({c['kernel']})"
+        if c.get("time_budget"):
+            meth += f" @{c['time_budget']:g}min"
         acc = ev.get("accuracy")
         if ev and ev.get("n", 0) < 1319:
             acc = f"{acc} (n={ev['n']})"
@@ -882,7 +955,9 @@ def cmd_report(args):
 # output folders change only the speed, or where the files go)
 SAME_RUN = ("model", "tiny", "method", "select", "density", "block", "select_batches", "lora_r", "lora_dtype", "lr",
             "weight_decay", "warmup", "clip", "epochs", "max_steps", "micro_batch", "accum", "max_len", "dtype", "seed",
-            "examples", "train_data", "eval_data", "eval_limit", "max_new_tokens", "tag")
+            "examples", "train_data", "eval_data", "eval_limit", "max_new_tokens", "tag", "lora_impl", "time_budget")
+# options newer than some saved runs: a run.json without the key was made with this value
+OLD_RUN = {"lora_impl": "peft", "time_budget": 0}
 
 
 def run_config(a):
@@ -908,7 +983,7 @@ def finished_run(gdir, a):
         except (OSError, ValueError):
             continue
         c = r.get("config", {})
-        if all(c[k] == want[k] for k in SAME_RUN if k in c) and ("eval" in r if want["eval_limit"] >= 0 else "train" in r):
+        if all(c.get(k, OLD_RUN.get(k)) == want[k] for k in SAME_RUN if k in c or k in OLD_RUN) and ("eval" in r if want["eval_limit"] >= 0 else "train" in r):
             return r
     return None
 
@@ -1055,6 +1130,64 @@ def suite_plan(plan, args):
         for sd in ("1", "2"):
             jobs += [(f"{n}_best_s{sd}", BestLr(base, lrs, ["--seed", sd])) for n, base, lrs in arms]
             jobs.append((f"llama_sparse_grad_d0.1_lr2e-4_s{sd}", grad + ["--density", "0.1", "--lr", "2e-4", "--seed", sd]))
+    if plan == "speed":
+        # Llama-3.2-1B: is the LoRA speed baseline fair, and what do the Triton kernels add over a gather-based
+        # tile dW? 80 optimizer steps per run, no evaluation; read ms/step and peak GB in the report.
+        #   LoRA: peft against lean (profile_step.LeanLoRALinear), fp32 adapters under autocast against bf16
+        #   sparse: --kernel model (ours) against cublas (gather the tiles' slices, one batched matmul per
+        #           weight: how SMT-style code computes sub-matrix gradients), at 5 / 10 / 20% tiles
+        # at micro-batch 2 x 16 (every quality run so far) and 4 x 8 (twice the tokens per launch: more GPU-bound).
+        # The tag keeps --skip-done from taking one kernel's run for the other's.
+        # Then one full run of lean LoRA per adapter dtype at LoRA r16's tuned lr (peft: 32.5-32.7 on GSM8K).
+        L = ["--model", "meta-llama/Llama-3.2-1B"]
+        short = ["--max-steps", "80", "--eval-limit", "-1", "--no-save"]
+        for mb, acc in (("2", "16"), ("4", "8")):
+            b = L + ["--micro-batch", mb, "--accum", acc] + short
+            for impl in ("peft", "lean"):
+                for dt in ("fp32", "bf16"):
+                    jobs.append((f"speed_mb{mb}_lora_{impl}_{dt}", b + ["--method", "lora", "--lr", "1e-3", "--lora-impl",
+                                                                       impl, "--lora-dtype", dt, "--tag", "speed"]))
+            jobs.append((f"speed_mb{mb}_lora_r64_lean_bf16", b + ["--method", "lora", "--lora-r", "64", "--lr", "5e-4",
+                                                                 "--lora-impl", "lean", "--lora-dtype", "bf16",
+                                                                 "--tag", "speed"]))
+            for d, lr in (("0.05", "5e-4"), ("0.1", "2e-4"), ("0.2", "1e-4")):
+                for k in ("model", "cublas"):
+                    jobs.append((f"speed_mb{mb}_sparse_d{d}_{k}", b + ["--method", "sparse", "--select", "random",
+                                                                      "--density", d, "--lr", lr, "--kernel", k,
+                                                                      "--tag", f"speed-{k}"]))
+        lean = L + ["--micro-batch", "2", "--accum", "16", "--method", "lora", "--lora-impl", "lean", "--lr", "1e-3"]
+        jobs += [("llama_lora_lean_fp32", lean), ("llama_lora_lean_bf16", lean + ["--lora-dtype", "bf16"])]
+    if plan == "dense":
+        # Llama-3.2-1B, after `fair`: more tiles. 10% was the best sparse arm, and the tile kernels gain most over
+        # a gather-based dW at 20% and above. Does quality keep rising, and does it beat a LoRA with as many
+        # trained parameters (r128 ~ 10% tiles, r256 ~ 20%)? lr sweep at seed 0, then seeds 1 and 2 at the best lr.
+        L = ["--model", "meta-llama/Llama-3.2-1B", "--micro-batch", "2", "--accum", "16"]
+        lora, grad = L + ["--method", "lora"], L + ["--method", "sparse", "--select", "grad"]
+        arms = [("llama_sparse_grad_d0.2", grad + ["--density", "0.2"], ["1e-4", "2e-4", "5e-5"]),  # 10%: best at 2e-4
+                ("llama_lora_r128", lora + ["--lora-r", "128"], ["2e-4", "5e-4"]),                  # r64: best at 5e-4
+                ("llama_lora_r256", lora + ["--lora-r", "256"], ["2e-4", "1e-4"]),
+                ("llama_sparse_grad_d0.3", grad + ["--density", "0.3"], ["1e-4", "5e-5"])]
+        jobs += [(f"{n}_lr{lr}", base + ["--lr", lr]) for n, base, lrs in arms for lr in lrs]
+        for sd in ("1", "2"):
+            jobs += [(f"{n}_best_s{sd}", BestLr(base, lrs, ["--seed", sd])) for n, base, lrs in arms]
+    if plan == "budget":
+        # Llama-3.2-1B: the same wall-clock time for every arm (--time-budget), not the same number of steps.
+        # Sparse takes less time per step, so it sees more examples in the budget: does that turn the tie with
+        # tuned LoRA into a lead? Every arm at its best lr from `fair`. LoRA runs as lean LoRA (the fastest
+        # LoRA here) with fp32 adapters; if `speed` shows bf16 adapters faster at equal quality, add
+        # `-- --lora-dtype bf16`. 100k examples: no arm reaches a second epoch within 20 minutes.
+        # Seed 0 of every arm and budget first, so a stopped night still has a complete comparison.
+        L = ["--model", "meta-llama/Llama-3.2-1B", "--micro-batch", "2", "--accum", "16", "--examples", "100000"]
+        lora = L + ["--method", "lora", "--lora-impl", "lean"]
+        grad = L + ["--method", "sparse", "--select", "grad"]
+        arms = [("lora_r16", lora + ["--lr", "1e-3"]),
+                ("lora_r64", lora + ["--lora-r", "64", "--lr", "5e-4"]),
+                ("sparse_d0.05", grad + ["--density", "0.05", "--lr", "5e-4"]),
+                ("sparse_d0.1", grad + ["--density", "0.1", "--lr", "2e-4"])]
+        for sd in ("0", "1", "2"):
+            for minutes in ("10", "20"):
+                jobs += [(f"budget{minutes}_{n}_s{sd}", base + ["--time-budget", minutes, "--seed", sd])
+                         for n, base in arms]
     if plan == "smoke":
         jobs = [(f"check_{m}", ["--method", m, "--select", "random", "--density", "0.05", "--tag", "check",
                                 "--max-steps", "6", "--eval-limit", "-1", "--no-save"]) for m in ("masked", "sparse")]
@@ -1145,6 +1278,10 @@ def make_parser():
     r.add_argument("--lora-r", type=int, default=16)
     r.add_argument("--lora-dtype", default="fp32", choices=["fp32", "bf16"],
                    help="fp32: adapters in fp32 under bf16 autocast (usual); bf16: as profile_step's speed runs")
+    r.add_argument("--lora-impl", default="peft", choices=["peft", "lean"],
+                   help="lean: profile_step.LeanLoRALinear, the same adapters without peft's per-layer overhead")
+    r.add_argument("--time-budget", type=float, default=0,
+                   help="train for this many minutes of wall-clock time instead of --epochs / --max-steps (0 = off)")
     r.add_argument("--lr", type=float, default=None, help="default: lora 2e-4, sparse / masked 1e-4")
     r.add_argument("--weight-decay", type=float, default=0.0)
     r.add_argument("--warmup", type=float, default=0.03, help="warm-up share of the steps (then cosine to 0)")
@@ -1180,7 +1317,8 @@ def make_parser():
     s = sub.add_parser("suite", help="several runs one after another, then the report")
     add_common(s)
     s.add_argument("--plan", default="first",
-                   choices=["check", "first", "round2", "llama", "llama2", "fair", "seeds", "density", "smoke"])
+                   choices=["check", "first", "round2", "llama", "llama2", "fair", "speed", "dense", "budget", "seeds",
+                            "density", "smoke"])
     s.add_argument("--check-steps", type=int, default=200, help="optimizer steps of the correctness pair")
     s.add_argument("--hours", type=float, default=0, help="start no new run after this many hours (0 = no limit)")
     s.add_argument("--skip-done", action="store_true",

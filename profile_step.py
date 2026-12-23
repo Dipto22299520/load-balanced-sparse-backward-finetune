@@ -21,7 +21,8 @@ Modes for `step`:
   full     all weights trainable (baseline)
   dx_only  all weights frozen, but gradients still flow back through every
            layer (dX only, no dW, no optimizer). This is the SPEED CEILING.
-  lora     LoRA on all linear layers (needs `peft`)
+  lora     LoRA on all linear layers (needs `peft`; --lora-impl lean: the same
+           adapters without peft's per-layer overhead, no peft needed)
   top_k    only the top K decoder layers trainable
   masked   today's usual sparse FT: every linear weight gets a dense dW,
            then a random block mask zeroes most of it (expect ~no speedup).
@@ -348,6 +349,63 @@ def attach_block_masks(model, args, sms, hook=True):
     return {"tile_census": table, "skipped_not_divisible": skipped}
 
 
+LORA_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+
+
+class LeanLoRALinear(nn.Module):
+    """A frozen nn.Linear plus LoRA, with nothing else in the forward:
+
+        y = x W^T (+ b) + (alpha / r) (x A^T) B^T
+
+    Three matmuls and one scaled add. peft's layer computes the same thing, but goes through a dropout
+    module, a ModuleDict lookup, a dtype cast and a separate multiply for every adapted linear. This
+    module is the LoRA speed baseline without that overhead (--lora-impl lean). Same init as peft:
+    A Kaiming-uniform (a = sqrt 5), B zero. With fp32 adapters and a bf16 model it needs autocast."""
+
+    def __init__(self, base, r, alpha, dtype):
+        super().__init__()
+        self.base = base
+        A = torch.empty(r, base.in_features)
+        nn.init.kaiming_uniform_(A, a=5 ** 0.5)
+        self.lora_A = nn.Parameter(A.to(device=base.weight.device, dtype=dtype))
+        self.lora_B = nn.Parameter(torch.zeros(base.out_features, r, device=base.weight.device, dtype=dtype))
+        self.scale = alpha / r
+
+    def forward(self, x):
+        y = nn.functional.linear(x, self.base.weight, self.base.bias)
+        return torch.add(y, nn.functional.linear(nn.functional.linear(x, self.lora_A), self.lora_B), alpha=self.scale)
+
+
+def attach_lean_lora(model, r, dtype, alpha=None):
+    """Replace every LORA_TARGETS linear of the decoder with a LeanLoRALinear (the modules peft adapts with
+    the same target list). Returns the adapter parameters, A then B per linear, in module order."""
+    params = []
+    for layer in decoder_layers(model):
+        for parent in list(layer.modules()):
+            for name, child in list(parent.named_children()):
+                if name in LORA_TARGETS and isinstance(child, nn.Linear):
+                    mod = LeanLoRALinear(child, r, alpha if alpha is not None else 2 * r, dtype)
+                    setattr(parent, name, mod)
+                    params += [mod.lora_A, mod.lora_B]
+    return params
+
+
+def lean_lora_state(model):
+    """{module name: {"A": tensor, "B": tensor}} of every LeanLoRALinear, on the CPU (the checkpoint)."""
+    return {n: {"A": m.lora_A.detach().cpu(), "B": m.lora_B.detach().cpu()}
+            for n, m in model.named_modules() if isinstance(m, LeanLoRALinear)}
+
+
+def load_lean_lora_state(model, state):
+    mods = {n: m for n, m in model.named_modules() if isinstance(m, LeanLoRALinear)}
+    if set(mods) != set(state):
+        raise ValueError(f"adapter checkpoint has {len(state)} linears, the model has {len(mods)}")
+    with torch.no_grad():
+        for n, m in mods.items():
+            m.lora_A.copy_(state[n]["A"])
+            m.lora_B.copy_(state[n]["B"])
+
+
 def setup_mode(model, args, sms):
     for p in model.parameters():
         p.requires_grad_(False)
@@ -362,16 +420,22 @@ def setup_mode(model, args, sms):
         # every layer while no weight gets a gradient.
         model.enable_input_require_grads()
 
+    elif args.mode == "lora" and getattr(args, "lora_impl", "peft") == "lean":
+        # the same adapters without peft's per-layer overhead (LeanLoRALinear), in the model dtype
+        attach_lean_lora(model, args.lora_r, next(model.parameters()).dtype)
+        info["lora_impl"] = "lean"
+        info["lora_adapter_dtype"] = str(next(p.dtype for p in model.parameters() if p.requires_grad))
+
     elif args.mode == "lora":
         from peft import LoraConfig, get_peft_model
         cfg = LoraConfig(r=args.lora_r, lora_alpha=2 * args.lora_r, lora_dropout=0.0,
-                         target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
-                                         "gate_proj", "up_proj", "down_proj"],
+                         target_modules=list(LORA_TARGETS),
                          task_type="CAUSAL_LM")
         # peft's default (autocast_adapter_dtype=True) makes the adapters fp32. Without autocast,
         # that runs every LoRA matmul on fp32 SIMT kernels (no tensor cores) and adds bf16<->fp32
         # copies, while every other mode is pure bf16. Keep the adapters in the model dtype.
         model = get_peft_model(model, cfg, autocast_adapter_dtype=False)
+        info["lora_impl"] = "peft"
         info["lora_adapter_dtype"] = str(next(p.dtype for p in model.parameters() if p.requires_grad))
 
     elif args.mode == "top_k":
@@ -2049,6 +2113,9 @@ def main():
                         "Force the same one on every GPU you compare if you want identical kernels.")
     s.add_argument("--grad-ckpt", action="store_true")
     s.add_argument("--lora-r", type=int, default=16)
+    s.add_argument("--lora-impl", default="peft", choices=["peft", "lean"],
+                   help="lora mode: peft's layers, or LeanLoRALinear (the same adapters, three matmuls and an add "
+                        "per linear). Give lean runs a --tag, or they overwrite step_lora.json")
     s.add_argument("--top-k", type=int, default=4)
     s.add_argument("--density", type=float, default=0.05)
     s.add_argument("--block", type=int, default=128)
